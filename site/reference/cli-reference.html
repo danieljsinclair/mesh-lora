@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CLI Reference — mesh-lora offline kit</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header>
+  <h1>CLI Reference</h1>
+  <p>meshtastic &amp; meshcore-cli commands — cached for offline use.</p>
+</header>
+<nav>
+  <ul>
+    <li><a href="../index.html">Home</a></li>
+    <li><a href="../index.html" onclick="show('home')">Back to kit</a></li>
+  </ul>
+</nav>
+<main>
+  <h2>meshtastic CLI</h2>
+  <p>Installed via <code>pipx install meshtastic</code>. Connects to a Meshtastic node over USB serial or BLE.</p>
+
+  <h3>Connection</h3>
+  <table>
+    <tr><th>Command</th><th>What it does</th></tr>
+    <tr><td><code>meshtastic --port /dev/cu.usbmodem2101 --info</code></td><td>Read radio config (version, region, node id)</td></tr>
+    <tr><td><code>meshtastic --port /dev/cu.usbmodem2101 --nodes</code></td><td>List recent nodes from NodeDB (who you've heard from)</td></tr>
+    <tr><td><code>meshtastic --port /dev/cu.usbmodem2101 --reply</code></td><td>Listen live for messages; replies on primary channel</td></tr>
+    <tr><td><code>meshtastic --port /dev/cu.usbmodem2101 --sendtext 'Hello Mesh!'</code></td><td>Send a text message on the primary channel</td></tr>
+    <tr><td><code>meshtastic --port /dev/cu.usbmodem2101 --export-config &gt; node.yaml</code></td><td>Export full config to YAML</td></tr>
+    <tr><td><code>meshtastic --port /dev/cu.usbmodem2101 --configure node.yaml</code></td><td>Configure from YAML file</td></tr>
+  </table>
+
+  <h3>Power / region / mode</h3>
+  <table>
+    <tr><th>Command</th><th>What it does</th></tr>
+    <tr><td><code>meshtastic --port /dev/cu.usbmodem2101 --set lora.region=EU_868</code></td><td>Set UK/EU region</td></tr>
+    <tr><td><code>meshtastic --port /dev/cu.usbmodem2101 --set lora.tx_power=22</code></td><td>Set transmit power (0–30 dBm)</td></tr>
+    <tr><td><code>meshtastic --port /dev/cu.usbmodem2101 --set-owner "FieldNode1"</code></td><td>Set device owner name</td></tr>
+  </table>
+
+  <h3>Channels</h3>
+  <table>
+    <tr><th>Command</th><th>What it does</th></tr>
+    <tr><td><code>meshtastic --ch-longfast</code></td><td>Set channel modem preset to LONG_FAST</td></tr>
+    <tr><td><code>meshtastic --ch-medfast</code></td><td>Set channel modem preset to MEDIUM_FAST</td></tr>
+    <tr><td><code>meshtastic --ch-shortfast</code></td><td>Set channel modem preset to SHORT_FAST</td></tr>
+  </table>
+
+  <h3>meshcore-cli (<code>meshcli</code>)</h3>
+  <p>Installed via <code>pipx install meshcore-cli</code>. Connects to MeshCore nodes over serial or BLE.</p>
+  <table>
+    <tr><th>Command</th><th>What it does</th></tr>
+    <tr><td><code>meshcli -s /dev/cu.usbmodem2101 info</code></td><td>Read device info over serial</td></tr>
+    <tr><td><code>meshcli -S info</code></td><td>Read device info over BLE (pair first)</td></tr>
+    <tr><td><code>meshcli -s /dev/tty.usbmodem* set radio &lt;freq&gt;&lt;bw&gt;&lt;sf&gt;&lt;cr&gt;</code></td><td>Set radio parameters</td></tr>
+    <tr><td><code>meshcli</code></td><td>Interactive mode (default when no command)</td></tr>
+  </table>
+
+  <h3>Notes</h3>
+  <ul>
+    <li>There is <strong>no "list stored messages" command</strong> in the Meshtastic CLI — listen live with <code>--reply</code>.</li>
+    <li><code>--nodes</shows the NodeDB: nodes you've recently heard from on the mesh.</li>
+    <li>Use <code>--port</code> when multiple serial devices are present.</li>
+  </ul>
+</main>
+<footer>mesh-lora offline kit &middot; file:// compatible</footer>
+</body>
+</html>

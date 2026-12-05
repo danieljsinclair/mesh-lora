@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mesh-lora — off-grid comms kit</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+/* inline overrides for single-file portability */
+body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+</style>
+</head>
+<body>
+<header>
+  <h1>mesh-lora</h1>
+  <p>Offline-first flash / configure / verify kit for ThinkNode M1 &amp; GAT562 T9 (MeshCore &amp; Meshtastic).</p>
+</header>
+<nav>
+  <ul>
+    <li><a href="#home" onclick="show('home')" class="nav-link">Home / TLDR</a></li>
+    <li><a href="#m1-meshcore" onclick="show('m1-meshcore')" class="nav-link">M1 &rarr; MeshCore (rehearsal)</a></li>
+    <li><a href="#power-region" onclick="show('power-region')" class="nav-link">Power / region / mode</a></li>
+    <li><a href="#cli-reference" onclick="show('cli-reference')" class="nav-link">CLI reference</a></li>
+    <li><a href="#firmware-watch" onclick="show('firmware-watch')" class="nav-link">Firmware watch</a></li>
+    <li><a href="#plans" onclick="show('plans')" class="nav-link">PLAN.md summary</a></li>
+  </ul>
+</nav>
+<main>
+  <section id="home" class="section active">
+    <h2>TLDR — get going</h2>
+    <div class="tldr">
+      <h3>Phase 1 — ThinkNode M1 (MeshCore client, upstream v1.19.0)</h3>
+      <pre># 0. Install deps once (while online)
+brew bundle
+pipx install meshtastic
+pipx install meshcore-cli
+pipx install adafruit-nrfutil
+
+# 1. Plug the ThinkNode M1 in via USB-C DATA cable
+
+# 2. Confirm the port is visible and free
+make device-list
+
+# 3. Sync all firmwares (one-time online; offline after)
+make
+
+# 4. Flash MeshCore client
+make flash-m1-client
+
+# 5. Verify
+make verify-m1
+
+# 6. Set region / power / mode (UK: EU_868)
+make config-set DEVICE=m1 POWER=22 REGION=EU_868 MODE=client</pre>
+    </div>
+    <p>Panic? Run <code>make device-list</code>, then <code>make fw-list</code>, then read <code>guides/01-m1-to-meshcore.md</code> step by step.</p>
+    <p>Every command in this kit is real and copy-pasteable — no AI needed in the field. The offline site is fully <code>file://</code>-compatible: open <code>site/index.html</code> directly.</p>
+  </section>
+
+  <section id="m1-meshcore" class="section">
+    <h2>M1 &rarr; MeshCore rehearsal</h2>
+    <p><strong>You do the flashing.</strong> This guide is the rehearsal; every command is real.</p>
+    <h3>1. Plug in &amp; confirm port</h3>
+    <pre>make device-list</pre>
+    <p>Expected: <code>/dev/cu.usbmodem2101</code> appears. If <code>(none found)</code>, close Chrome's Meshtastic web tab (it holds the port) and retry.</p>
+    <h3>2. Sync firmwares (one-time online)</h3>
+    <pre>make</pre>
+    <p>Downloads + verifies all Phase 1 firmware into <code>builds/firmwares/thinknode_m1/</code>. Offline-ready after this.</p>
+    <h3>3. Flash MeshCore client</h3>
+    <pre>make flash-m1-client</pre>
+    <p>USB serial fallback: double-click M1 reset to mount <code>ELECROWBOOT</code>, drag <code>builds/firmwares/thinknode_m1/meshcore-companion-ble-1.19.0.uf2</code> onto it.</p>
+    <p>BLE OTA: use nRF Connect for Mobile or Meshtastic app with the downloaded <code>.zip</code>.</p>
+    <h3>4. Verify</h3>
+    <pre>make verify-m1</pre>
+    <p>Expects firmware 1.19.0, region, node id, then <code>verify: device reachable ✔</code>.</p>
+    <h3>5. Set region / power / mode</h3>
+    <pre>make config-set DEVICE=m1 POWER=22 REGION=EU_868 MODE=client</pre>
+    <div class="warn"><strong>Switching Meshtastic &lt;-&gt; MeshCore:</strong> flash the factory-erase <code>.uf2</code> first (see <code>make erase-m1</code>) to avoid boot loops.</div>
+  </section>
+
+  <section id="power-region" class="section">
+    <h2>Power / region / operating mode</h2>
+    <pre># UK: EU_868, max legal power, client mode (default)
+make config-set DEVICE=m1 POWER=22 REGION=EU_868 MODE=client
+
+# Same device as standalone repeater
+make config-set DEVICE=m1 POWER=22 REGION=EU_868 MODE=repeater
+
+# US region
+make config-set DEVICE=m1 POWER=22 REGION=US_915 MODE=client</pre>
+    <table>
+      <tr><th>Value</th><th>Choices</th><th>Notes</th></tr>
+      <tr><td>POWER</td><td>integer 0–30 dBm</td><td>22 = max legal for EU868; lower = longer battery life</td></tr>
+      <tr><td>REGION</td><td>EU_868, US_915</td><td>UK/EU use EU_868</td></tr>
+      <tr><td>MODE</td><td>client, repeater</td><td>client = default</td></tr>
+    </table>
+  </section>
+
+  <section id="cli-reference" class="section">
+    <h2>CLI reference</h2>
+    <h3>meshtastic</h3>
+    <pre>meshtastic --port /dev/cu.usbmodem2101 --info
+meshtastic --port /dev/cu.usbmodem2101 --set lora.region=EU_868 --set lora.tx_power=22
+meshtastic --port /dev/cu.usbmodem2101 --enter-dfu
+meshtastic --port /dev/cu.usbmodem2101 --ota-update builds/firmwares/thinknode_m1/meshcore-companion-ble-1.19.0.uf2</pre>
+    <h3>meshcore-cli (meshcli)</h3>
+    <pre>meshcli -s /dev/tty.usbmodem* info
+meshcli -S info        # BLE (pair first)
+meshcli                # interactive</pre>
+    <h3>Serial port discovery</h3>
+    <pre>make device-list
+ls /dev/cu.usbmodem*</pre>
+  </section>
+
+  <section id="firmware-watch" class="section">
+    <h2>Firmware watch</h2>
+    <pre>make fw-watch
+node bin/mesh.mjs fw watch</pre>
+    <table>
+      <tr><th>Device</th><th>Protocol</th><th>Build</th><th>Source</th><th>Keypad</th></tr>
+      <tr><td>ThinkNode M1</td><td>MeshCore</td><td>v1.19.0 client/repeater/room-server</td><td>meshcore-dev/MeshCore (upstream)</td><td>none</td></tr>
+      <tr><td>ThinkNode M1</td><td>Meshtastic</td><td>2.8.3 generic nrf52840</td><td>meshtastic/firmware (upstream)</td><td>none</td></tr>
+      <tr><td>GAT562 T9</td><td>Meshtastic</td><td>v2.8.1.0dfd97d</td><td>MTools Tec gat562_t9 (active)</td><td>full</td></tr>
+      <tr><td>GAT562 T9</td><td>MeshCore</td><td>rolling</td><td>WhisperOS (ssaprus)</td><td>full</td></tr>
+    </table>
+    <div class="note">Upstream Meshtastic manifest has <strong>no</strong> gat562_t9; upstream MeshCore has <strong>no</strong> T9 build. Vendor path documented in PLAN.md.</div>
+  </section>
+
+  <section id="plans" class="section">
+    <h2>PLAN.md summary</h2>
+    <p>Full source of truth: <code>PLAN.md</code> (kept in the repo, kept up to date).</p>
+    <ul>
+      <li><strong>Phase 1:</strong> ThinkNode M1 — MeshCore client / repeater / room-server from upstream v1.19.0.</li>
+      <li><strong>Phase 2:</strong> GAT562 T9 — MTools Tec Meshtastic, WhisperOS MeshCore, gat-iot submodules, fw-watch provision.</li>
+      <li><strong>builds/</strong> is gitignored and fully rebuildable via <code>make</code>.</li>
+      <li><strong>JS is zero-dependency</strong> — <code>node bin/mesh.mjs</code> only.</li>
+    </ul>
+  </section>
+</main>
+<footer>
+  mesh-lora off-grid comms kit &middot; open <code>site/index.html</code> directly (file://, no server, no CDN, no webfonts).
+</footer>
+<script>
+function show(id) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  document.querySelectorAll('.nav-link').forEach(a => a.classList.remove('active'));
+  event && event.target.classList.add('active');
+}
+</script>
+</body>
+</html>

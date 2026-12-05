@@ -1,0 +1,19 @@
+# Build artifacts — downloaded/built firmwares, fully rebuildable via `make`
+builds/
+
+# Node
+node_modules/
+package-lock.json
+
+# Vendor submodules (phase 2)
+vendor/
+
+# OS
+.DS_Store
+*.bak
+*.log
+Thumbs.db
+
+# Editor
+.idea/
+.vscode/

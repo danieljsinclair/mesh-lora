@@ -1,0 +1,17 @@
+{
+  "name": "mesh-lora",
+  "version": "1.0.0",
+  "description": "Offline mesh comms kit for ThinkNode M1 and GAT562 T9",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint bin/mesh.mjs tools/lib/",
+    "lint:fix": "eslint bin/mesh.mjs tools/lib/ --fix",
+    "check": "node --check bin/mesh.mjs && node --check tools/lib/device.mjs && node --check tools/lib/fetch.mjs && node --check tools/lib/uf2.mjs && node --check tools/lib/spawn.mjs && node --check tools/lib/config.mjs"
+  },
+  "devDependencies": {
+    "eslint": "^8.57.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
