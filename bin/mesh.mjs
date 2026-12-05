@@ -165,7 +165,7 @@ async function cmdDeviceInfo(dev) {
 }
 
 async function cmdManifestRefresh(dev) {
-  const d = getDevice(dev); // throws if unknown
+  getDevice(dev); // throws if unknown
   const mp = await refreshManifest(dev);
   log(`manifest refreshed: ${mp}`);
 }
@@ -212,10 +212,8 @@ async function printFwTable(fws) {
       const content = readFileSync(join(guidesDir, file), 'utf8');
       // Parse markdown tables for firmware features
       const lines = content.split('\n');
-      let inTable = false;
       for (const line of lines) {
         if (line.startsWith('|') && line.includes('|')) {
-          inTable = true;
           const cells = line.split('|').map(c => c.trim()).filter(Boolean);
           if (cells.length >= 2 && cells[0] && cells[0] !== 'Firmware ID' && cells[0] !== '---') {
             const id = cells[0];
@@ -318,8 +316,6 @@ async function readConnectedDevice(port) {
 function deviceMatchesTarget(connected, targetId) {
   if (!connected) return { ok: false, reason: 'could not read device identity' };
   const target = getDevice(targetId);
-  const chip = target.chip;
-  const label = target.label.toLowerCase();
 
   // Meshtastic pioEnv contains the board name, e.g. "thinknode_m1-inkhud"
   if (connected.pioEnv) {
@@ -385,6 +381,7 @@ async function detectDeviceState(port) {
 // Returns the flash path and the method to enter DFU
 function getFlashPath(currentState, targetFirmware) {
   const isMeshcore = targetFirmware.protocol === 'meshcore';
+  // eslint-disable-next-line no-unused-vars
   const isUf2 = targetFirmware.filename.endsWith('.uf2');
 
   if (isMeshcore && targetFirmware.filename.endsWith('.uf2')) {
@@ -408,6 +405,34 @@ function getFlashPath(currentState, targetFirmware) {
   }
 
   return { path: 'unsupported', dfuMethod: 'none' };
+}
+
+// Flash MeshCore .uf2 via USB mass storage (dd copy to boot volume)
+async function flashMeshCoreUf2(port, fwPath) {
+  // Wait for the bootloader volume to mount (user pressed reset button)
+  const bootVol = await waitForBootVolume();
+  if (!bootVol) {
+    die(`bootloader volume did not mount under /Volumes. Double-click the reset button and try again.`);
+  }
+  log(`bootloader volume mounted: ${bootVol}`);
+
+  // Copy firmware using dd
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    try {
+      log(`copying ${fwPath} to ${bootVol} (attempt ${attempt}/5) ...`);
+      await run('dd', [ `if=${fwPath}`, `of=${bootVol}/${basename(fwPath)}`, 'conv=fsync' ], { stdio: 'pipe' });
+      log('firmware copied successfully. Device should reboot into MeshCore automatically.');
+      log(`After flashing, run: node bin/mesh.mjs verify ${deviceId}`);
+      return;
+    } catch (e) {
+      log(`copy attempt ${attempt}/5 failed: ${e.stderr || e.message}`);
+      if (attempt < 5) {
+        const bootVol2 = await waitForBootVolume(5000);
+        if (!bootVol2) break;
+      }
+    }
+  }
+  die(`failed to copy firmware to bootloader volume after 5 attempts.`);
 }
 
 async function cmdFlash(deviceId, mode, transport) {
@@ -457,7 +482,7 @@ async function cmdFlash(deviceId, mode, transport) {
 
   // Handle DRY-run FIRST - show what WOULD happen based on firmware type
   if (DRY) {
-    const port = selectPort() || '(auto-detect)';
+    selectPort() || '(auto-detect)';
     if (isUf2 && isMeshcore) {
       log(`[dry-run] would flash ${fwPath} via physical-reset DFU + USB mass storage (MeshCore .uf2):`);
       log(`[dry-run]   1. Plug ${d.label} in via USB-C DATA cable (not charge-only).`);
@@ -485,7 +510,7 @@ async function cmdFlash(deviceId, mode, transport) {
 
   // STATE MACHINE: detect current device state and choose flash path
   const currentState = await detectDeviceState(port);
-  const { path: flashPath, dfuMethod } = getFlashPath(currentState, firmware);
+  const { path: flashPath } = getFlashPath(currentState, firmware);
 
   log(`detected device state: ${currentState} -> flash path: ${flashPath.path}, dfuMethod: ${flashPath.dfuMethod}`);
 
@@ -548,7 +573,6 @@ async function cmdFlash(deviceId, mode, transport) {
   return;
 
   if (DRY) {
-    const port = selectPort() || '(auto-detect)';
     if (isUf2 && isMeshcore) {
       log(`[dry-run] would flash ${fwPath} via physical-reset DFU + USB mass storage (MeshCore .uf2):`);
       log(`[dry-run]   1. Plug ${d.label} in via USB-C DATA cable (not charge-only).`);
@@ -596,7 +620,6 @@ async function cmdFlash(deviceId, mode, transport) {
 }
 
 async function cmdDfuEnter(deviceId) {
-  const d = getDevice(deviceId);
   const port = selectPort();
   if (!port) die(`no serial port found for ${deviceId}`);
   await requireTool('meshtastic');

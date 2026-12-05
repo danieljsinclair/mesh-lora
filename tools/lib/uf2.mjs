@@ -2,8 +2,7 @@
 // UF2 format: 512-byte blocks, magic0 0x0A324655, magic1 0x9E5D5157.
 // Flag 0x00002000 = has family ID.
 
-import { createReadStream } from 'node:fs';
-import { readFileSync } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 
 const MAGIC0 = 0x0a324655;
 const MAGIC1 = 0x9e5d5157;

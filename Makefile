@@ -157,12 +157,15 @@ list-fw:
 	@node $(BIN) fw list --table
 
 verify-device:
+	@test -n "$(DEVICE)" || (echo "usage: make verify-device DEVICE=<device>"; exit 1)
 	@node $(BIN) verify $(DEVICE)
 
 set-config:
-	@node $(BIN) config-set $(DEVICE) power=$(POWER) region=$(REGION) mode=$(MODE)
+	@test -n "$(DEVICE)" || (echo "usage: make set-config DEVICE=<device> POWER=<N> REGION=<REG> MODE=<mode>"; exit 1)
+	@node $(BIN) config-set $(DEVICE) power=$(POWER) region=$(REGION) mode=$(MODE) $(DRY)
 
 erase-device:
+	@test -n "$(DEVICE)" || (echo "usage: make erase-device DEVICE=<device>"; exit 1)
 	@node $(BIN) erase $(DEVICE) $(DRY)
 
 # Meshtastic role targets (run AFTER flashing Meshtastic firmware)

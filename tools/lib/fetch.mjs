@@ -3,8 +3,7 @@
 // If a file already exists and its sha256 matches the manifest, it's reused (offline).
 
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { createReadStream } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { firmwarePath, manifestPath, repoPath } from './device.mjs';
@@ -60,7 +59,7 @@ export async function verifyOrFetch(deviceId, mode) {
 // Import helper (device.mjs exports aren't directly usable as named imports here due to ESM graph)
 // re-export what we need by importing dynamically
 async function importFirmware(deviceId, modeOrName) {
-  const { getDevice, getFirmware } = await import('./device.mjs');
+  const { getDevice } = await import('./device.mjs');
   const d = getDevice(deviceId);
   const f =
     d.firmwares.find((x) => x.mode === modeOrName) ||
@@ -76,7 +75,6 @@ async function importFirmware(deviceId, modeOrName) {
 export async function listCachedFirmwares(deviceId) {
   const { getDevice, firmwarePath } = await import('./device.mjs');
   const d = getDevice(deviceId);
-  const dir = repoPath('builds', 'firmwares', deviceId);
   const results = [];
   for (const f of d.firmwares) {
     const full = firmwarePath(deviceId, f.filename);
