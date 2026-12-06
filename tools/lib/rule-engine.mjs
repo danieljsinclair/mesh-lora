@@ -9,13 +9,71 @@ import {
   createNamedMatcher,
   createPublicKeyMatcher
 } from './matchers.mjs';
+import { executeAction } from './actions.mjs';
 
 /**
  * Rule engine - matches messages against rules and executes actions
  */
 export class RuleEngine {
-  constructor(rules = []) {
+  constructor(rules = [], authConfig = {}, rateLimits = {}) {
     this.rules = rules || [];
+    this.authConfig = authConfig;
+    this.rateLimits = rateLimits;
+    this.rateLimitCounters = { global: 0, perNode: new Map() };
+    this.lastRateLimitReset = Date.now();
+  }
+
+  /**
+   * Check if message passes auth checks
+   */
+  _checkAuth(ctx) {
+    const { allowlist = [], allowAnonymous = true, requirePrivate = true } = this.authConfig;
+
+    // Check private message requirement
+    if (requirePrivate && !ctx.isDm) {
+      return false;
+    }
+
+    // Check allowlist
+    if (!allowAnonymous && allowlist.length > 0) {
+      if (!allowlist.includes(ctx.fromId)) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  /**
+   * Check and update rate limits
+   */
+  _checkRateLimit(ctx) {
+    const now = Date.now();
+    const { global = 10, perNode = 5 } = this.rateLimits;
+
+    // Reset counters every minute
+    if (now - this.lastRateLimitReset > 60000) {
+      this.rateLimitCounters.global = 0;
+      this.rateLimitCounters.perNode.clear();
+      this.lastRateLimitReset = now;
+    }
+
+    // Check global limit
+    if (this.rateLimitCounters.global >= global) {
+      return false;
+    }
+
+    // Check per-node limit
+    const nodeCount = this.rateLimitCounters.perNode.get(ctx.fromId) || 0;
+    if (nodeCount >= perNode) {
+      return false;
+    }
+
+    // Increment counters
+    this.rateLimitCounters.global++;
+    this.rateLimitCounters.perNode.set(ctx.fromId, nodeCount + 1);
+
+    return true;
   }
 
   /**
@@ -45,6 +103,16 @@ export class RuleEngine {
   async process(ctx, server = null) {
     const responses = [];
 
+    // Auth checks
+    if (!this._checkAuth(ctx)) {
+      return responses; // Auth failed, no response
+    }
+
+    // Rate limiting
+    if (!this._checkRateLimit(ctx)) {
+      return responses; // Rate limited, no response
+    }
+
     // Sort rules by priority (highest first)
     const sortedRules = [...this.rules].sort((a, b) => (b.priority || 0) - (a.priority || 0));
 
@@ -65,7 +133,7 @@ export class RuleEngine {
         // Execute actions in order
         for (const action of rule.actions || []) {
           try {
-            const response = await this._executeAction(action, ctx, server);
+            const response = await executeAction(action, ctx, server);
             if (response !== null && response !== undefined) {
               if (Array.isArray(response)) {
                 responses.push(...response);

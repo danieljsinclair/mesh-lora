@@ -193,8 +193,8 @@ mesh-server-dry-run:
 	@node bin/mesh-server.mjs dry-run --config $(CONFIG) --device $(or $(DEVICE),m1) --dry-run
 
 mesh-server-respond:
-	@test -n "$(PATTERN)" || (echo "usage: make mesh-server-respond PATTERN=\"...\" [RESPONSE=...] [DEVICE=m1]"; exit 1)
-	@node bin/mesh-server.mjs respond --pattern "$(PATTERN)" --response "$(or $(RESPONSE),PONG)" --device $(or $(DEVICE),m1) --dry-run
+	@test -n "$(PATTERN)" || (echo "usage: make mesh-server-respond PATTERN=\"...\" [RESPONSE=...]"; exit 1)
+	@node bin/mesh-server.mjs respond --pattern "$(PATTERN)" --response "$(or $(RESPONSE),PONG)" --dry-run
 
 mesh-server-logs:
 	@test -n "$(DEVICE)" || (echo "usage: make mesh-server-logs DEVICE=<device>"; exit 1)

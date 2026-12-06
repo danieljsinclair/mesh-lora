@@ -2,6 +2,7 @@
 // Loads and validates YAML config for mesh-server
 
 import { readFileSync } from 'node:fs';
+import { load } from 'js-yaml';
 
 /**
  * Meshtastic role enum
@@ -67,7 +68,7 @@ export const DEFAULT_CONFIG = {
 export function loadConfig(configPath) {
   try {
     const content = readFileSync(configPath, 'utf8');
-    const config = parseYaml(content);
+    const config = load(content);
     return validateConfig(mergeConfig(DEFAULT_CONFIG, config));
   } catch (e) {
     if (e.code === 'ENOENT') {
@@ -75,73 +76,6 @@ export function loadConfig(configPath) {
     }
     throw new Error(`Failed to load config: ${e.message}`);
   }
-}
-
-/**
- * Simple YAML parser (subset for our needs)
- * For production, consider using js-yaml
- * @param {string} yaml - YAML content
- * @returns {Object} Parsed object
- */
-function parseYaml(yaml) {
-  const lines = yaml.split('\n');
-  const result = {};
-  const stack = [{ obj: result, indent: -1 }];
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-
-    const indent = line.length - line.trimStart().length;
-    const content = line.trim();
-
-    // Handle array items (starting with -)
-    if (content.startsWith('- ')) {
-      const val = content.slice(2).trim();
-      const current = stack[stack.length - 1].obj;
-      const key = Object.keys(current).pop();
-      if (Array.isArray(current[key])) {
-        current[key].push(parseValue(val));
-      } else {
-        current[key] = [parseValue(val)];
-      }
-      continue;
-    }
-
-    // Handle key: value
-    const colonIndex = content.indexOf(':');
-    if (colonIndex > 0) {
-      const key = content.slice(0, colonIndex).trim();
-      const val = content.slice(colonIndex + 1).trim();
-
-      // Pop stack to correct indent level
-      while (stack.length > 1 && indent <= stack[stack.length - 1].indent) {
-        stack.pop();
-      }
-
-      const parent = stack[stack.length - 1].obj;
-      parent[key] = parseValue(val);
-
-      // If value is object, push to stack
-      if (val && typeof val === 'object' && !Array.isArray(val)) {
-        stack.push({ obj: parent[key], indent });
-      }
-    }
-  }
-
-  return result;
-}
-
-function parseValue(value) {
-  value = value.trim();
-  if (value === 'true') return true;
-  if (value === 'false') return false;
-  if (value === 'null' || value === '~') return null;
-  if (/^\d+$/.test(value)) return parseInt(value, 10);
-  if (/^\d*\.\d+$/.test(value)) return parseFloat(value);
-  if (value.startsWith('"') && value.endsWith('"')) return value.slice(1, -1);
-  if (value.startsWith("'") && value.endsWith("'")) return value.slice(1, -1);
-  return value;
 }
 
 function mergeConfig(defaults, override) {
