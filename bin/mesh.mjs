@@ -165,7 +165,7 @@ async function cmdDeviceInfo(dev) {
   }
   try {
     await requireTool('meshcore-cli');
-    const out = await run('meshcore-cli', ['-s', port, 'info'], { stdio: 'pipe' });
+    const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe' });
     log(out.stdout);
     return;
   } catch (e) {
@@ -194,12 +194,23 @@ async function cmdFwList(deviceId, useTable) {
       }
     }
   } else {
-    for (const d of listDevices()) {
-      log(`== ${d.id} (${d.label}) ==`);
-      const fws = await listCachedFirmwares(d.id);
-      if (useTable) {
-        // printFwTable already prints all devices, so skip individual device calls
-      } else {
+    // Print all devices with a single table
+    if (useTable) {
+      // Get all firmwares from all devices
+      const allFws = [];
+      for (const d of listDevices()) {
+        const fws = await listCachedFirmwares(d.id);
+        // Add deviceId to each firmware for display
+        for (const f of fws) {
+          f.deviceId = d.id;
+        }
+        allFws.push(...fws);
+      }
+      await printFwTable(allFws, null);
+    } else {
+      for (const d of listDevices()) {
+        log(`== ${d.id} (${d.label}) ==`);
+        const fws = await listCachedFirmwares(d.id);
         for (const f of fws) {
           const state = f.exists ? (f.verified === true ? 'verified ✔' : f.verified === false ? 'hash mismatch ✖' : 'cached (sha256 unpinned)') : 'missing';
           log(`  ${f.filename}  v${f.version}  ${f.protocol}/${f.mode}  ${state}`);
@@ -277,19 +288,22 @@ async function printFwTable(fws, deviceId) {
     log(header);
     log(separator);
 
-    for (const f of device.firmwares) {
-      const features = featureMap[f.filename] || {};
+    // Filter firmwares for this device
+    const deviceFws = fws.filter(f => f.deviceId === devId);
+
+    for (const f of deviceFws) {
+      const verifiedMark = f.verified === true ? '✔' : f.verified === false ? '✖' : f.exists ? '?' : '✗';
       const row = [
         (f.filename || '').padEnd(cols[0].width),
-        (features.version || f.version || '').padEnd(cols[1].width),
-        (features.protocol || f.protocol || '').padEnd(cols[2].width),
-        (features.mode || f.mode || '').padEnd(cols[3].width),
-        (features.keypad || f.keypad || '').padEnd(cols[4].width),
-        (features.power || f.power || '').padEnd(cols[5].width),
+        (f.version || '').padEnd(cols[1].width),
+        (f.protocol || '').padEnd(cols[2].width),
+        (f.mode || '').padEnd(cols[3].width),
+        (f.keypad || '').padEnd(cols[4].width),
+        (f.power || '').padEnd(cols[5].width),
         (f.size ? `${Math.round(f.size/1024)}KB` : '').padEnd(cols[6].width),
-        (f.sha256 ? f.sha256.slice(0, 16) : '').padEnd(cols[7].width)
+        (f.sha256 ? f.sha256.slice(0, 16) : (f.actualSha256 ? f.actualSha256.slice(0, 16) : '')).padEnd(cols[7].width)
       ];
-      log(row.join(' | '));
+      log(`${row.join(' | ')}  [${verifiedMark}]`);
     }
   }
 }
@@ -303,7 +317,12 @@ async function cmdFwFetch(deviceId, mode) {
 async function cmdFwSync() {
   for (const d of listDevices()) {
     for (const f of d.firmwares) {
-      await verifyOrFetch(d.id, f.mode);
+      const result = await verifyOrFetch(d.id, f.mode);
+      if (result.fetched) {
+        log(`downloaded: ${result.path}`);
+      } else if (result.reason === 'verified') {
+        log(`verified: ${result.path}`);
+      }
     }
   }
   log('firmware sync complete — all cached firmwares are up to date.');
@@ -331,7 +350,7 @@ async function readConnectedDevice(port) {
   } catch {
     try {
       await requireTool('meshcore-cli');
-      const out = await run('meshcore-cli', ['-s', port, 'info'], { stdio: 'pipe' });
+      const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe' });
       return { source: 'meshcore', raw: out.stdout };
     } catch {
       return null;
@@ -375,7 +394,7 @@ async function detectDeviceState(port, skipCliProbe = false) {
   // This check doesn't require opening the serial port
   try {
     const entries = readdirSync('/Volumes');
-    if (entries.some(e => e.toLowerCase().includes('elecrow') || e.toLowerCase().includes('boot') || e.toLowerCase().includes('dfu'))) {
+    if (entries.some(e => e.toLowerCase().includes('elecrow') || e.toLowerCase().includes('dfu') || e.toLowerCase().includes('bootloader'))) {
       return 'bootloader';
     }
   } catch {
@@ -389,7 +408,7 @@ async function detectDeviceState(port, skipCliProbe = false) {
   // Try meshcore-cli first (MeshCore devices respond)
   try {
     await requireTool('meshcore-cli');
-    const out = await run('meshcore-cli', ['-s', port, 'info'], { stdio: 'pipe' });
+    const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe' });
     if (out.stdout && !out.stdout.includes('ERROR')) {
       return 'meshcore';
     }
@@ -668,7 +687,7 @@ async function cmdVerify(dev) {
   if (!verified) {
     try {
       await requireTool('meshcore-cli');
-      const out = await run('meshcore-cli', ['-s', port, 'info'], { stdio: 'pipe' });
+      const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe' });
       log(out.stdout);
       const info = out.stdout;
       // MeshCore info format varies - try to extract node ID

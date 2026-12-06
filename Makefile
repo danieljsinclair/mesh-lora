@@ -30,14 +30,14 @@ FIRMWARES := $(BUILDS)/firmwares
 
 # ---------------- default target ----------------
 
-all: help
+all: sync-fw
 
 help:
 	@echo "mesh-lora — offline mesh comms kit"
 	@echo ""
 	@echo "Workflow:"
 	@echo "  git clone <repo> mesh-lora && cd mesh-lora"
-	@echo "  make                            # install prereqs + download + verify all firmware"
+	@echo "  make sync-fw                    # install prereqs + download + verify all firmware"
 	@echo "  make flash-m1-meshcore-client   # flash ThinkNode M1 to MeshCore client"
 	@echo "  make verify-device DEVICE=m1    # confirm firmware / region / node id"
 	@echo ""
@@ -104,12 +104,14 @@ include Makefile.frag
 
 # ---------------- default target: sync everything ----------------
 
-fw-sync: $(MANIFESTS)/deps-brew \
+sync-fw: $(MANIFESTS)/deps-brew \
          $(MANIFESTS)/deps-meshtastic \
          $(MANIFESTS)/deps-meshcore-cli \
          $(MANIFESTS)/deps-adafruit-nrfutil \
          $(addprefix $(FIRMWARES)/,thinknode_m1/meshcore-companion-ble-1.19.0.uf2 thinknode_m1/meshcore-repeater-1.19.0.uf2 thinknode_m1/meshcore-room-server-1.19.0.uf2 thinknode_m1/meshtastic-2.8.3-nrf52840.zip gat562_t9/meshcore-mishmesh-1.19.0.uf2 gat562_t9/meshcore-whisperos-latest.uf2)
 	@echo "=== offline-ready ==="
+
+fw-sync: sync-fw
 
 # ---------------- user-friendly alias targets ----------------
 # These provide user-friendly names that map to the generated targets
