@@ -47,20 +47,6 @@ function generateFirmwareRules() {
   return lines.join('\n');
 }
 
-function generateFirmwareSyncedStamp() {
-  const allFirmwareTargets = [];
-  for (const [deviceId, device] of Object.entries(DEVICES)) {
-    for (const firmware of device.firmwares) {
-      allFirmwareTargets.push(`$(FIRMWARES)/${deviceId}/${firmware.filename}`);
-    }
-  }
-  return [
-    `$(STAMPS)/firmware-synced: ${allFirmwareTargets.join(' \\\\\n\t\t\t\t') } | $(STAMPS)`,
-    '\t@touch $@',
-    ''
-  ].join('\n');
-}
-
 function generateFlashTargets() {
   const lines = ['# ---------------- flash targets (depend on real firmware files) ----------------', ''];
 
@@ -95,70 +81,6 @@ function generateFlashTargets() {
   return lines.join('\n');
 }
 
-function generateUtilityTargets() {
-  return `
-# ---------------- utility targets ----------------
-
-list-devices:
-	@node $(BIN) device list
-
-list-fw:
-	@node $(BIN) fw list --table
-
-verify-device:
-	@test -n "$(DEVICE)" || (echo "usage: make verify-device DEVICE=<device>"; exit 1)
-	@node $(BIN) verify $(DEVICE)
-
-set-config:
-	@test -n "$(DEVICE)" || (echo "usage: make set-config DEVICE=<device> POWER=<N> REGION=<REG> MODE=<mode>"; exit 1)
-	@node $(BIN) config-set $(DEVICE) power=$(POWER) region=$(REGION) mode=$(MODE) $(DRY)
-
-erase-device:
-	@test -n "$(DEVICE)" || (echo "usage: make erase-device DEVICE=<device>"; exit 1)
-	@node $(BIN) erase $(DEVICE) $(DRY)
-
-# Meshtastic role targets (run AFTER flashing Meshtastic firmware)
-meshtastic-set-role:
-	@node $(BIN) role-set $(DEVICE) $(ROLE) $(DRY)
-
-# Shortcuts for common roles
-meshtastic-role-client: meshtastic-set-role
-	@$(MAKE) meshtastic-set-role DEVICE=$(DEVICE) ROLE=CLIENT
-meshtastic-role-client-mute: meshtastic-set-role
-	@$(MAKE) meshtastic-set-role DEVICE=$(DEVICE) ROLE=CLIENT_MUTE
-meshtastic-role-router: meshtastic-set-role
-	@$(MAKE) meshtastic-set-role DEVICE=$(DEVICE) ROLE=ROUTER
-meshtastic-role-router-client: meshtastic-set-role
-	@$(MAKE) meshtastic-set-role DEVICE=$(DEVICE) ROLE=ROUTER_CLIENT
-meshtastic-role-sensor: meshtastic-set-role
-	@$(MAKE) meshtastic-set-role DEVICE=$(DEVICE) ROLE=SENSOR
-meshtastic-role-tracker: meshtastic-set-role
-	@$(MAKE) meshtastic-set-role DEVICE=$(DEVICE) ROLE=TRACKER
-
-# ---------------- directory creation ----------------
-`;
-}
-
-function generateDirectoryRules() {
-  return `$(STAMPS) $(MANIFESTS) $(FIRMWARES):
-	@mkdir -p $@
-
-# ---------------- cleanup ----------------
-
-clean:
-	rm -rf $(BUILDS)
-`;
-}
-
-function generateCleanup() {
-  return `
-# ---------------- cleanup ----------------
-
-clean:
-	rm -rf $(BUILDS)
-`;
-}
-
 // Main generation
 const output = [
   '# Auto-generated Makefile fragment from device registry',
@@ -166,10 +88,7 @@ const output = [
   '',
   generateManifestRules(),
   generateFirmwareRules(),
-  generateFirmwareSyncedStamp(),
   generateFlashTargets(),
-  generateUtilityTargets(),
-  generateDirectoryRules(),
 ].join('\n');
 
 console.log(output);

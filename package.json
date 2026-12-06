@@ -4,9 +4,9 @@
   "description": "Offline mesh comms kit for ThinkNode M1 and GAT562 T9",
   "type": "module",
   "scripts": {
-    "lint": "eslint bin/mesh.mjs tools/lib/",
-    "lint:fix": "eslint bin/mesh.mjs tools/lib/ --fix",
-    "check": "node --check bin/mesh.mjs && node --check tools/lib/device.mjs && node --check tools/lib/fetch.mjs && node --check tools/lib/uf2.mjs && node --check tools/lib/spawn.mjs && node --check tools/lib/config.mjs"
+    "lint": "eslint bin/mesh.mjs tools/lib/ bin/mesh-server.mjs",
+    "lint:fix": "eslint bin/mesh.mjs tools/lib/ bin/mesh-server.mjs --fix",
+    "check": "node --check bin/mesh.mjs && node --check bin/mesh-server.mjs && node --check tools/lib/device.mjs && node --check tools/lib/fetch.mjs && node --check tools/lib/uf2.mjs && node --check tools/lib/spawn.mjs && node --check tools/lib/config.mjs && node --check tools/lib/matchers.mjs && node --check tools/lib/transport.mjs && node --check tools/lib/meshcore-transport.mjs && node --check tools/lib/meshtastic-transport.mjs && node --check tools/lib/message-context.mjs && node --check tools/lib/rule-engine.mjs && node --check tools/lib/actions.mjs && node --check tools/lib/cli-extensions.mjs && node --check scripts/gen-makefile.mjs && node --check scripts/respond-applet.js"
   },
   "devDependencies": {
     "eslint": "^8.57.0"

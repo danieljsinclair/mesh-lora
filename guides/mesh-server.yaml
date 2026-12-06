@@ -1,0 +1,83 @@
+# Mesh Server Configuration
+# Example configuration for mesh-server
+
+server:
+  nodeId: "!a1b2c3d4"        # Your node's public key ID
+  nodeName: "cheltenham-relay" # Human-readable name
+  transport: "meshcore"       # "meshcore" or "meshtastic"
+  port: "/dev/ttyUSB0"        # Serial port (or "ble://mac" or "tcp://host:port")
+  # host: "localhost"         # For TCP connections
+  # port: 5000                # TCP port (default 5000 for meshcore)
+
+auth:
+  # Allowlist of node IDs that can trigger responses
+  # Empty = allow all (when allowAnonymous: true)
+  allowlist:
+    - "!a1b2c3d4"  # Bristol T9 node ID (example)
+    - "!e5f6g7h8"  # Another trusted node
+
+  # Allow anonymous senders (no allowlist match required)
+  # Set to false in production!
+  allowAnonymous: true
+
+  # Require private/DM messages (not channel messages)
+  requirePrivate: true
+
+rules:
+  # Ping responder - responds to PING with telemetry
+  - name: "ping-responder"
+    enabled: true
+    priority: 10
+    matchers:
+      - type: "regex"
+        pattern: "^PING$"
+      - type: "private"  # Only private/DM messages
+    actions:
+      - type: "reply"
+        template: "PONG from {nodeName} RSSI:{rssi} SNR:{snr} Hops:{hops}"
+      - type: "telemetry"
+        fields: ["rssi", "snr", "hops", "lat", "lon", "battery"]
+
+  # Range test responder
+  - name: "range-test-responder"
+    enabled: true
+    priority: 20
+    matchers:
+      - type: "regex"
+        pattern: "^RANGE_TEST$"
+      - type: "private"
+    actions:
+      - type: "reply"
+        template: "RANGE_TEST_ACK lat:{lat} lon:{lon} rssi:{rssi} snr:{snr} hops:{hops}"
+      - type: "telemetry"
+        fields: ["lat", "lon", "rssi", "snr", "hops", "battery"]
+
+  # Bristol relay - forward messages from known node
+  - name: "bristol-relay"
+    enabled: true
+    priority: 5
+    matchers:
+      - type: "publicKey"
+        key: "!a1b2c3d4"  # Bristol T9 node ID
+    actions:
+      - type: "forward"
+        target: "mesh-core-relay"
+      - type: "store"
+        key: "bristol-relay"
+        ttl: 3600
+
+# Optional: Public ping responder (disabled by default)
+  - name: "public-ping"
+    enabled: false
+    priority: 20
+    matchers:
+      - type: "regex"
+        pattern: "^PING$"
+    actions:
+      - type: "reply"
+        template: "PONG from {nodeName} RSSI:{rssi} SNR:{snr} Hops:{hops}"
+
+# Rate limiting
+rateLimits:
+  global: 10   # max responses per minute globally
+  perNode: 5   # max responses per minute per node

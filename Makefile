@@ -22,7 +22,6 @@
 ROOT   := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 BIN    := $(ROOT)bin/mesh.mjs
 BUILDS := $(ROOT)builds
-STAMPS := $(BUILDS)/.stamps
 MANIFESTS := $(BUILDS)/manifests
 FIRMWARES := $(BUILDS)/firmwares
 
@@ -46,6 +45,8 @@ help:
 	@echo "    make flash-m1-meshcore-client"
 	@echo "    make flash-m1-meshcore-repeater"
 	@echo "    make flash-m1-meshcore-room-server"
+	@echo "  M1 -> MeshCore client (USB): .uf2 via USB mass storage (serial)"
+	@echo "    make flash-m1-meshcore-usb-client"
 	@echo "  M1 -> Meshtastic client:   .zip via BLE/serial DFU (not OTA)"
 	@echo "    make erase-device DEVICE=m1           # factory-erase first (REQUIRED when switching)"
 	@echo "    meshtastic --port <port> --enter-dfu  # enter DFU mode"
@@ -70,29 +71,29 @@ help:
 	@echo ""
 	@echo "Work offline after first 'make': firmware cached in builds/firmwares/"
 
-# ---------------- prerequisite stamps (real outputs, installed by make) ----------------
+# ---------------- prerequisite install targets (real outputs) ----------------
 
-$(STAMPS)/deps-brew: | $(STAMPS)
+$(MANIFESTS)/deps-brew: | $(MANIFESTS)
 	@command -v brew >/dev/null 2>&1 || { echo "ERROR: brew not found"; exit 1; }
 	@brew bundle >/dev/null 2>&1 || { echo "ERROR: brew bundle failed"; exit 1; }
 	@touch $@
 
-$(STAMPS)/deps-pipx: $(STAMPS)/deps-brew | $(STAMPS)
+$(MANIFESTS)/deps-pipx: $(MANIFESTS)/deps-brew
 	@command -v pipx >/dev/null 2>&1 || { echo "ERROR: pipx not found"; exit 1; }
 	@pipx install meshtastic >/dev/null 2>&1 || true
 	@pipx install meshcore-cli >/dev/null 2>&1 || true
 	@pipx install adafruit-nrfutil >/dev/null 2>&1 || true
 	@touch $@
 
-$(STAMPS)/deps-meshtastic: $(STAMPS)/deps-pipx | $(STAMPS)
+$(MANIFESTS)/deps-meshtastic: $(MANIFESTS)/deps-pipx
 	@command -v meshtastic >/dev/null 2>&1 || { echo "ERROR: meshtastic CLI not found"; exit 1; }
 	@touch $@
 
-$(STAMPS)/deps-meshcore-cli: $(STAMPS)/deps-pipx | $(STAMPS)
+$(MANIFESTS)/deps-meshcore-cli: $(MANIFESTS)/deps-pipx
 	@command -v meshcore-cli >/dev/null 2>&1 || { echo "ERROR: meshcore-cli not found"; exit 1; }
 	@touch $@
 
-$(STAMPS)/deps-adafruit-nrfutil: $(STAMPS)/deps-pipx | $(STAMPS)
+$(MANIFESTS)/deps-adafruit-nrfutil: $(MANIFESTS)/deps-pipx
 	@command -v adafruit-nrfutil >/dev/null 2>&1 || { echo "ERROR: adafruit-nrfutil not found"; exit 1; }
 	@touch $@
 
@@ -102,17 +103,12 @@ include Makefile.frag
 
 # ---------------- default target: sync everything ----------------
 
-fw-sync: $(STAMPS)/deps-brew \
-         $(STAMPS)/deps-meshtastic \
-         $(STAMPS)/deps-meshcore-cli \
-         $(STAMPS)/deps-adafruit-nrfutil \
-         $(STAMPS)/firmware-synced
+fw-sync: $(MANIFESTS)/deps-brew \
+         $(MANIFESTS)/deps-meshtastic \
+         $(MANIFESTS)/deps-meshcore-cli \
+         $(MANIFESTS)/deps-adafruit-nrfutil \
+         $(addprefix $(FIRMWARES)/,thinknode_m1/meshcore-companion-ble-1.19.0.uf2 thinknode_m1/meshcore-repeater-1.19.0.uf2 thinknode_m1/meshcore-room-server-1.19.0.uf2 thinknode_m1/meshtastic-2.8.3-nrf52840.zip gat562_t9/meshcore-mishmesh-1.19.0.uf2 gat562_t9/meshcore-whisperos-latest.uf2)
 	@echo "=== offline-ready ==="
-
-# ---------------- flash targets (depend on real firmware files) ----------------
-# flash-<device>-<protocol>-<mode> — wrong device firmware is rejected by CLI
-
-include Makefile.frag
 
 # ---------------- user-friendly alias targets ----------------
 # These provide user-friendly names that map to the generated targets
@@ -121,18 +117,19 @@ include Makefile.frag
 flash-m1-meshcore-client: flash-m1-meshcore-companion-ble-1.19.0
 flash-m1-meshcore-repeater: flash-m1-meshcore-repeater-1.19.0
 flash-m1-meshcore-room-server: flash-m1-meshcore-room-server-1.19.0
+flash-m1-meshcore-usb-client: flash-m1-meshcore-companion-usb-1.19.0
 
 # M1 Meshtastic target
 flash-m1-meshtastic-client: flash-m1-meshtastic-2.8.3-nrf52840
 
 # T9 MeshCore targets
 flash-t9-meshcore-client: flash-t9-meshcore-mishmesh-1.19.0
-flash-t9-meshcore-repeater: flash-t9-meshcore-meshmesh-1.19.0
+flash-t9-meshcore-repeater: flash-t9-meshcore-whisperos-latest
 flash-t9-meshcore-whisperos: flash-t9-meshcore-whisperos-latest
 
-# T9 Meshtastic targets
-flash-t9-meshtastic-client: flash-t9-meshtastic-mtools-t9-2.8.1
-flash-t9-meshtastic-gat-iot: flash-t9-meshtastic-gat-iot-t9-2.8.0
+# T9 Meshtastic targets (phase 2 - vendor firmware URLs need updating)
+# flash-t9-meshtastic-client: flash-t9-meshtastic-gat-iot-t9-2.8.0
+# flash-t9-meshtastic-gat-iot: flash-t9-meshtastic-gat-iot-t9-2.8.0
 
 # ---------------- utility targets ----------------
 
@@ -174,10 +171,36 @@ meshtastic-role-tracker: meshtastic-set-role
 
 # ---------------- directory creation ----------------
 
-$(STAMPS) $(MANIFESTS) $(FIRMWARES)/thinknode_m1 $(FIRMWARES)/gat562_t9:
+$(MANIFESTS) $(FIRMWARES)/thinknode_m1 $(FIRMWARES)/gat562_t9:
 	@mkdir -p $@
 
 # ---------------- cleanup ----------------
 
 clean:
 	rm -rf $(BUILDS)
+
+# ---------------- mesh-server targets ----------------
+
+.PHONY: mesh-server-start mesh-server-dry-run mesh-server-respond mesh-server-logs mesh-server-install mesh-server-uninstall
+
+mesh-server-start:
+	@test -n "$(CONFIG)" || (echo "usage: make mesh-server-start CONFIG=<config.yaml> [DEVICE=m1]"; exit 1)
+	@node bin/mesh-server.mjs start --config $(CONFIG) --device $(or $(DEVICE),m1)
+
+mesh-server-dry-run:
+	@test -n "$(CONFIG)" || (echo "usage: make mesh-server-dry-run CONFIG=<config.yaml> [DEVICE=m1]"; exit 1)
+	@node bin/mesh-server.mjs dry-run --config $(CONFIG) --device $(or $(DEVICE),m1) --dry-run
+
+mesh-server-respond:
+	@test -n "$(PATTERN)" || (echo "usage: make mesh-server-respond PATTERN=\"...\" [RESPONSE=...] [DEVICE=m1]"; exit 1)
+	@node bin/mesh-server.mjs respond --pattern "$(PATTERN)" --response "$(or $(RESPONSE),PONG)" --device $(or $(DEVICE),m1) --dry-run
+
+mesh-server-logs:
+	@test -n "$(DEVICE)" || (echo "usage: make mesh-server-logs DEVICE=<device>"; exit 1)
+	@echo "Log viewing not yet implemented"
+
+mesh-server-install:
+	@echo "Service installation not yet implemented"
+
+mesh-server-uninstall:
+	@echo "Service uninstall not yet implemented"
