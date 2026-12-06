@@ -341,7 +341,23 @@ function deviceMatchesTarget(connected, targetId) {
 
 // Device state detection - the state machine core
 // Returns: 'meshcore', 'meshtastic', 'bootloader', 'unknown', or null (no device)
-async function detectDeviceState(port) {
+// skipCliProbe: if true, don't try to open the port with CLI tools (use when we know we need bootloader)
+async function detectDeviceState(port, skipCliProbe = false) {
+  // Check if device is in bootloader mode (appears as /Volumes/ELECROWBOOT or similar)
+  // This check doesn't require opening the serial port
+  try {
+    const entries = readdirSync('/Volumes');
+    if (entries.some(e => e.toLowerCase().includes('elecrow') || e.toLowerCase().includes('boot') || e.toLowerCase().includes('dfu'))) {
+      return 'bootloader';
+    }
+  } catch {
+    // ignore
+  }
+
+  if (skipCliProbe) {
+    return 'unknown';
+  }
+
   // Try meshcore-cli first (MeshCore devices respond)
   try {
     await requireTool('meshcore-cli');
@@ -359,16 +375,6 @@ async function detectDeviceState(port) {
     const out = await run('meshtastic', ['--port', port, '--info'], { stdio: 'pipe' });
     if (out.stdout && out.stdout.includes('firmwareEdition')) {
       return 'meshtastic';
-    }
-  } catch {
-    // ignore
-  }
-
-  // Check if device is in bootloader mode (appears as /Volumes/ELECROWBOOT or similar)
-  try {
-    const entries = readdirSync('/Volumes');
-    if (entries.some(e => e.toLowerCase().includes('elecrow') || e.toLowerCase().includes('boot') || e.toLowerCase().includes('dfu'))) {
-      return 'bootloader';
     }
   } catch {
     // ignore
@@ -514,7 +520,9 @@ async function cmdFlash(deviceId, mode, transport) {
   }
 
   // STATE MACHINE: detect current device state and choose flash path
-  const currentState = await detectDeviceState(port);
+  // For MeshCore .uf2, we know we need bootloader mode - don't probe the port
+  const skipProbe = isMeshcore && isUf2;
+  const currentState = await detectDeviceState(port, skipProbe);
   const { path: flashPath } = getFlashPath(currentState, firmware);
 
   log(`detected device state: ${currentState} -> flash path: ${flashPath.path}, dfuMethod: ${flashPath.dfuMethod}`);
@@ -644,6 +652,9 @@ async function cmdVerify(dev) {
     return;
   }
   log(`verifying ${d.label} on ${port} ...`);
+  let deviceInfo = { port };
+  let verified = false;
+
   try {
     await requireTool('meshtastic');
     const out = await run('meshtastic', ['--port', port, '--info'], { stdio: 'pipe' });
@@ -653,27 +664,60 @@ async function cmdVerify(dev) {
     const fw = info.match(/firmware[^\n]*/i);
     const region = info.match(/region[^\n]*/i);
     const node = info.match(/node[^\n]*/i);
+    const nodeId = info.match(/nodeId[^\n]*/i) || info.match(/myId[^\n]*/i) || info.match(/publicKey[^\n]*/i);
     if (fw || region || node) {
       log('--- summary ---');
       if (fw) log(fw[0]);
       if (region) log(region[0]);
       if (node) log(node[0]);
+      if (nodeId) log(nodeId[0]);
     }
-    log('verify: device reachable ✔');
-    return;
+    deviceInfo = { ...deviceInfo, protocol: 'meshtastic', firmware: fw?.[0], region: region?.[0], nodeId: nodeId?.[0], node: node?.[0] };
+    verified = true;
   } catch (e) {
     log(`meshtastic --info failed: ${e.stderr || e.message}`);
   }
-  try {
-    await requireTool('meshcore-cli');
-    const out = await run('meshcore-cli', ['-s', port, 'info'], { stdio: 'pipe' });
-    log(out.stdout);
+
+  if (!verified) {
+    try {
+      await requireTool('meshcore-cli');
+      const out = await run('meshcore-cli', ['-s', port, 'info'], { stdio: 'pipe' });
+      log(out.stdout);
+      const info = out.stdout;
+      // MeshCore info format varies - try to extract node ID
+      const nodeId = info.match(/node[_-]?id[^\n]*/i) || info.match(/public[_-]?key[^\n]*/i) || info.match(/my[_-]?id[^\n]*/i);
+      deviceInfo = { ...deviceInfo, protocol: 'meshcore', nodeId: nodeId?.[0] };
+      verified = true;
+    } catch (e) {
+      log(`meshcore-cli info failed: ${e.stderr || e.message}`);
+    }
+  }
+
+  if (verified) {
+    // Cache device info for future reference
+    await cacheDeviceInfo(dev, deviceInfo);
     log('verify: device reachable ✔');
     return;
-  } catch (e) {
-    log(`meshcore-cli info failed: ${e.stderr || e.message}`);
   }
   die(`could not verify ${dev} — is it running and the port free?`);
+}
+
+// Cache device info (public key, firmware, etc.) to builds/device-info-cache/
+async function cacheDeviceInfo(deviceId, info) {
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const cacheDir = repoPath('builds', 'device-info-cache');
+  try {
+    await mkdir(cacheDir, { recursive: true });
+    const cacheFile = repoPath('builds', 'device-info-cache', `${deviceId}-${info.port.replace(/[^a-zA-Z0-9]/g, '_')}.json`);
+    await writeFile(cacheFile, JSON.stringify({
+      deviceId,
+      timestamp: new Date().toISOString(),
+      ...info
+    }, null, 2));
+    log(`cached device info to ${cacheFile}`);
+  } catch (e) {
+    log(`warning: failed to cache device info: ${e.message}`);
+  }
 }
 
 async function cmdConfigSet(dev, kv) {
