@@ -15,6 +15,13 @@
 //   verify <dev>                       post-flash: read back version/region/node id
 //   config-set <dev> power=.. region=.. mode=..   set tx_power / region / operating mode
 //   erase <dev>                        flash factory-erase .uf2 before switching protocol
+//
+// Examples:
+//   node bin/mesh.mjs device list
+//   node bin/mesh.mjs fw sync
+//   node bin/mesh.mjs flash thinknode_m1 meshcore-companion-ble --usb
+//   node bin/mesh.mjs verify thinknode_m1
+//   node bin/mesh.mjs config-set thinknode_m1 power=22 region=EU_868 mode=client
 
 import { basename, join, dirname } from 'node:path';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -39,6 +46,9 @@ const DRY = process.argv.includes('--dry-run');
 const BLE_APPS = {
   thinknode_m1: 'nRF Connect for Mobile (iOS) or Meshtastic app',
 };
+
+// PORT_OVERRIDE must be declared before selectPort() uses it
+let PORT_OVERRIDE = null;
 
 // ---------- helpers ----------
 
@@ -74,7 +84,7 @@ function selectPort() {
   if (ports.length === 0) return null;
   if (ports.length === 1) return ports[0];
   throw new Error(
-    `multiple serial ports found — please specify one with --port:\n  ${ports.join('\n  ')}\n  e.g. node bin/mesh.mjs verify thinknode_m1 --port ${ports[0]}`
+    `multiple serial ports found — please specify one with --port:\n  ${ports.join('\n  ')}\n  e.g. node bin/mesh.mjs verify thinknode_m1 --port ${ports[0]}`  // missing backtick was here
   );
 }
 
@@ -175,7 +185,7 @@ async function cmdFwList(deviceId, useTable) {
     getDevice(deviceId); // validate
     const fws = await listCachedFirmwares(deviceId);
     if (useTable) {
-      await printFwTable(fws);
+      await printFwTable(fws, deviceId);
     } else {
       log(`firmwares for ${deviceId}:`);
       for (const f of fws) {
@@ -188,7 +198,7 @@ async function cmdFwList(deviceId, useTable) {
       log(`== ${d.id} (${d.label}) ==`);
       const fws = await listCachedFirmwares(d.id);
       if (useTable) {
-        await printFwTable(fws);
+        // printFwTable already prints all devices, so skip individual device calls
       } else {
         for (const f of fws) {
           const state = f.exists ? (f.verified === true ? 'verified ✔' : f.verified === false ? 'hash mismatch ✖' : 'cached (sha256 unpinned)') : 'missing';
@@ -199,9 +209,16 @@ async function cmdFwList(deviceId, useTable) {
   }
 }
 
-async function printFwTable(fws) {
+async function printFwTable(fws, deviceId) {
   const { readFileSync, readdirSync } = await import('node:fs');
   const { join } = await import('node:path');
+
+  // Group firmwares by device - we need to get them from DEVICES
+  const deviceModule = await import('../tools/lib/device.mjs');
+  const { DEVICES } = deviceModule;
+
+  // If deviceId specified, only show that device
+  const devicesToShow = deviceId ? [deviceId] : Object.keys(DEVICES);
 
   // Try to read feature data from guides
   const featureMap = {};
@@ -224,8 +241,6 @@ async function printFwTable(fws) {
             if (cells[4]) featureMap[id].keypad = cells[4];
             if (cells[5]) featureMap[id].power = cells[5];
           }
-        } else {
-          inTable = false;
         }
       }
     }
@@ -245,24 +260,37 @@ async function printFwTable(fws) {
     { key: 'sha256', label: 'SHA256', width: 16 }
   ];
 
-  const header = cols.map(c => c.label.padEnd(c.width)).join(' | ');
-  const separator = cols.map(c => '-'.repeat(c.width)).join('-+-');
-  log(header);
-  log(separator);
+  let firstDevice = true;
+  for (const devId of devicesToShow) {
+    if (!firstDevice) {
+      log(''); // blank line between device tables
+    }
+    firstDevice = false;
 
-  for (const f of fws) {
-    const features = featureMap[f.filename] || {};
-    const row = [
-      (f.filename || '').padEnd(cols[0].width),
-      (features.version || f.version || '').padEnd(cols[1].width),
-      (features.protocol || f.protocol || '').padEnd(cols[2].width),
-      (features.mode || f.mode || '').padEnd(cols[3].width),
-      (features.keypad || f.keypad || '').padEnd(cols[4].width),
-      (features.power || f.power || '').padEnd(cols[5].width),
-      (f.size ? `${Math.round(f.size/1024)}KB` : '').padEnd(cols[6].width),
-      (f.sha256 ? f.sha256.slice(0, 16) : '').padEnd(cols[7].width)
-    ];
-    log(row.join(' | '));
+    // Print device header
+    const device = DEVICES[devId];
+    if (!device) continue;
+    log(`== ${devId} (${device.label}) ==`);
+
+    const header = cols.map(c => c.label.padEnd(c.width)).join(' | ');
+    const separator = cols.map(c => '-'.repeat(c.width)).join('-+-');
+    log(header);
+    log(separator);
+
+    for (const f of device.firmwares) {
+      const features = featureMap[f.filename] || {};
+      const row = [
+        (f.filename || '').padEnd(cols[0].width),
+        (features.version || f.version || '').padEnd(cols[1].width),
+        (features.protocol || f.protocol || '').padEnd(cols[2].width),
+        (features.mode || f.mode || '').padEnd(cols[3].width),
+        (features.keypad || f.keypad || '').padEnd(cols[4].width),
+        (features.power || f.power || '').padEnd(cols[5].width),
+        (f.size ? `${Math.round(f.size/1024)}KB` : '').padEnd(cols[6].width),
+        (f.sha256 ? f.sha256.slice(0, 16) : '').padEnd(cols[7].width)
+      ];
+      log(row.join(' | '));
+    }
   }
 }
 
@@ -312,7 +340,7 @@ async function readConnectedDevice(port) {
 }
 
 // Check whether the connected device matches the target device registry.
-// Rejects flashing M1 firmware to a T9 or vice versa.
+// Rejects flashing M1 firmware to a T9 (or vice versa).
 function deviceMatchesTarget(connected, targetId) {
   if (!connected) return { ok: false, reason: 'could not read device identity' };
   const target = getDevice(targetId);
@@ -414,7 +442,7 @@ function getFlashPath(currentState, targetFirmware) {
 }
 
 // Flash MeshCore .uf2 via USB mass storage (dd copy to boot volume)
-async function flashMeshCoreUf2(port, fwPath) {
+async function flashMeshCoreUf2(port, fwPath, targetDeviceId) {
   // Wait for the bootloader volume to mount (user pressed reset button)
   const bootVol = await waitForBootVolume();
   if (!bootVol) {
@@ -422,13 +450,14 @@ async function flashMeshCoreUf2(port, fwPath) {
   }
   log(`bootloader volume mounted: ${bootVol}`);
 
-  // Copy firmware using dd
+  // Copy firmware using dd with progress
   for (let attempt = 1; attempt <= 5; attempt++) {
     try {
       log(`copying ${fwPath} to ${bootVol} (attempt ${attempt}/5) ...`);
-      await run('dd', [ `if=${fwPath}`, `of=${bootVol}/${basename(fwPath)}`, 'conv=fsync' ], { stdio: 'pipe' });
+      // Use dd with status=progress for progress indicator
+      await run('dd', [ `if=${fwPath}`, `of=${bootVol}/${basename(fwPath)}`, 'bs=64k', 'conv=fsync', 'status=progress' ], { stdio: 'inherit' });
       log('firmware copied successfully. Device should reboot into MeshCore automatically.');
-      log(`After flashing, run: node bin/mesh.mjs verify ${deviceId}`);
+      log(`After flashing, run: node bin/mesh.mjs verify ${targetDeviceId}`);
       return;
     } catch (e) {
       log(`copy attempt ${attempt}/5 failed: ${e.stderr || e.message}`);
@@ -463,34 +492,6 @@ async function cmdFlash(deviceId, mode, transport) {
 
   log(`flashing ${deviceId} -> ${firmware.name} (${firmware.filename})`);
 
-  // Fault tolerance: verify the connected device matches the target before flashing.
-  // Prevents flashing M1 firmware to a T9 (or vice versa) and bricking the wrong device.
-  // Skipped in dry-run mode — no hardware is touched.
-  const port = selectPort();
-  if (!DRY && port) {
-    const connected = await readConnectedDevice(port);
-    const match = deviceMatchesTarget(connected, deviceId);
-    if (!match.ok) {
-      die(`device mismatch — will not flash:\n  target: ${d.label} (${deviceId})\n  ${match.reason}`);
-    }
-    log(`device identity check passed: ${d.label}`);
-  } else if (!DRY) {
-    log(`no serial port detected — skipping device identity check`);
-  }
-
-  // BT OTA alternative: use phone app or CLI tools for Bluetooth DFU
-  if (transport === 'bt') {
-    log(`BLE DFU path: use ${BLE_APPS[deviceId] || 'nRF Connect for Mobile'} or adafruit-nrfutil:`);
-    log(`  Firmware: ${fwPath}`);
-    if (isUf2 && isMeshcore) {
-      log('  For MeshCore .uf2: use nRF Connect for Mobile or adafruit-nrfutil with Bluetooth');
-    } else if (!isUf2 && !isMeshcore) {
-      log('  For Meshtastic .zip: use Meshtastic app (iOS/Android) or nRF Connect for Mobile');
-    }
-    log('  (Bluetooth DFU requires putting device in DFU mode first)');
-    return;
-  }
-
   // Handle DRY-run FIRST - show what WOULD happen based on firmware type
   if (DRY) {
     selectPort() || '(auto-detect)';
@@ -519,28 +520,61 @@ async function cmdFlash(deviceId, mode, transport) {
     }
   }
 
+  // Get port early for progress messages
+  const port = selectPort();
+
   // STATE MACHINE: detect current device state and choose flash path
   // For MeshCore .uf2, we know we need bootloader mode - don't probe the port
   const skipProbe = isMeshcore && isUf2;
   const currentState = await detectDeviceState(port, skipProbe);
-  const { path: flashPath } = getFlashPath(currentState, firmware);
+  const flashInfo = getFlashPath(currentState, firmware);
+  const flashPath = flashInfo.path;
+  const dfuMethod = flashInfo.dfuMethod;
 
-  log(`detected device state: ${currentState} -> flash path: ${flashPath.path}, dfuMethod: ${flashPath.dfuMethod}`);
+  log(`detected device state: ${currentState} -> flash path: ${flashPath}, dfuMethod: ${dfuMethod}`);
 
-  if (flashPath.path === 'unsupported') {
-    die(`unsupported firmware type for current device state`);
+  // Fault tolerance: verify the connected device matches the target before flashing.
+  // BUT skip this check if device is in bootloader mode (port not accessible)
+  if (!DRY && port && currentState !== 'bootloader') {
+    const connected = await readConnectedDevice(port);
+    const match = deviceMatchesTarget(connected, deviceId);
+    if (!match.ok) {
+      die(`device mismatch — will not flash:\n  target: ${d.label} (${deviceId})\n  ${match.reason}`);
+    }
+    log(`device identity check passed: ${d.label}`);
+  } else if (!DRY && currentState === 'bootloader') {
+    log(`device in bootloader mode — skipping identity check (port not accessible)`);
+  } else if (!DRY) {
+    log(`no serial port detected — skipping device identity check`);
   }
 
-  if (flashPath.path === 'uf2-copy') {
-    // Already in bootloader, just copy
-    log('device already in bootloader, copying firmware...');
-    await flashMeshCoreUf2(port, fwPath);
+  // BT OTA alternative: use phone app or CLI tools for Bluetooth DFU
+  if (transport === 'bt') {
+    log(`BLE DFU path: use ${BLE_APPS[deviceId] || 'nRF Connect for Mobile'} or adafruit-nrfutil:`);
+    log(`  Firmware: ${fwPath}`);
+    if (isUf2 && isMeshcore) {
+      log('  For MeshCore .uf2: use nRF Connect for Mobile or adafruit-nrfutil with Bluetooth');
+    } else if (!isUf2 && !isMeshcore) {
+      log('  For Meshtastic .zip: use Meshtastic app (iOS/Android) or nRF Connect for Mobile');
+    }
+    log('  (Bluetooth DFU requires putting device in DFU mode first)');
     return;
   }
 
-  if (flashPath.path === 'uf2-dfu' || flashPath.path === 'uf2-reset') {
+  if (flashPath === 'unsupported') {
+    die(`unsupported firmware type for current device state`);
+  }
+
+  if (flashPath === 'uf2-copy') {
+    // Already in bootloader, just copy
+    log('device already in bootloader, copying firmware...');
+    await flashMeshCoreUf2(port, fwPath, deviceId);
+    return;
+  }
+
+  if (flashPath === 'uf2-dfu' || flashPath === 'uf2-reset') {
     // MeshCore .uf2 path
-    if (flashPath.dfuMethod === 'meshtastic-enter-dfu') {
+    if (dfuMethod === 'meshtastic-enter-dfu') {
       // Meshtastic device: use meshtastic --enter-dfu
       log('entering DFU bootloader via meshtastic CLI (meshtastic --enter-dfu)...');
       await requireTool('meshtastic');
@@ -549,21 +583,21 @@ async function cmdFlash(deviceId, mode, transport) {
       } catch (e) {
         log('(enter-dfu exit code non-zero — expected, device is rebooting)');
       }
-    } else if (flashPath.dfuMethod === 'physical-reset') {
+    } else if (dfuMethod === 'physical-reset') {
       // MeshCore or unknown device: physical reset button required
       log('DEVICE IS RUNNING MESHCORE (or unknown). Physical reset button required.');
       log('Please double-click the reset button on the device to enter DFU mode.');
       log('Waiting for bootloader volume to mount...');
       // Don't try meshtastic --enter-dfu, it won't work
-    } else if (flashPath.dfuMethod === 'already-in-bootloader') {
+    } else if (dfuMethod === 'already-in-bootloader') {
       log('device already in bootloader, proceeding to copy...');
     }
     // Fall through to copy step
-    await flashMeshCoreUf2(port, fwPath);
+    await flashMeshCoreUf2(port, fwPath, deviceId);
     return;
   }
 
-  if (flashPath.path === 'zip-dfu') {
+  if (flashPath === 'zip-dfu') {
     // Meshtastic .zip path - requires DFU
     log('');
     log('=== Meshtastic .zip flash path ===');
@@ -580,56 +614,9 @@ async function cmdFlash(deviceId, mode, transport) {
     return;
   }
 
-  if (flashPath.path === 'unsupported') {
+  if (flashPath === 'unsupported') {
     die(`unsupported firmware type for current device state`);
   }
-  return;
-
-  if (DRY) {
-    if (isUf2 && isMeshcore) {
-      log(`[dry-run] would flash ${fwPath} via physical-reset DFU + USB mass storage (MeshCore .uf2):`);
-      log(`[dry-run]   1. Plug ${d.label} in via USB-C DATA cable (not charge-only).`);
-      log(`[dry-run]      Expected port: ${d.serialHint}`);
-      log(`[dry-run]   2. DOUBLE-CLICK PHYSICAL RESET BUTTON to enter DFU mode.`);
-      log(`[dry-run]   3. Wait for bootloader volume to mount under /Volumes (e.g. ELECROWBOOT)`);
-      log(`[dry-run]   5. dd ${fwPath} to <mounted volume>/`);
-      log(`[dry-run]      Device reboots into MeshCore automatically.`);
-      log(`[dry-run]   Then run: node bin/mesh.mjs verify ${deviceId}`);
-      return;
-    } else if (!isUf2 && !isMeshcore) {
-      log(`[dry-run] would flash ${fwPath} via BLE/serial DFU (Meshtastic .zip) — requires DFU mode + nRF Connect or adafruit-nrfutil`);
-      log(`[dry-run]   1. make erase-m1          # factory-erase first (REQUIRED when switching)`);
-      log(`[dry-run]   2. meshtastic --port <port> --enter-dfu   # enter DFU mode`);
-      log(`[dry-run]   3. BLE DFU: use nRF Connect for Mobile with the .zip file`);
-      log(`[dry-run]   4. OR serial DFU: adafruit-nrfutil dfu serial --package <zip> -p <port>`);
-      log(`[dry-run]   Then run: node bin/mesh.mjs verify ${deviceId}`);
-      return;
-    } else {
-      log(`[dry-run] would flash ${fwPath} via ${isMeshcore ? 'meshcore-cli' : 'meshtastic'} OTA`);
-      log(`[dry-run]   then run: node bin/mesh.mjs verify ${deviceId}`);
-      return;
-    }
-  }
-
-  // Meshtastic .zip (non-UF2): requires DFU mode + BLE/serial DFU, NOT --ota-update.
-  // --ota-update only works when device is ALREADY running Meshtastic.
-  if (!isUf2 && !isMeshcore) {
-    log('');
-    log('=== Meshtastic .zip flash path ===');
-    log('This device is currently running MeshCore (or unknown).');
-    log('meshtastic --ota-update ONLY works when device is already running Meshtastic.');
-    log('');
-    log('To flash Meshtastic .zip on a MeshCore device:');
-    log('  1. make erase-m1          # factory-erase first (clears MeshCore partitions)');
-    log('  2. meshtastic --port <port> --enter-dfu   # enter DFU mode');
-    log('  3. BLE DFU: use nRF Connect for Mobile with the .zip file');
-    log('     OR serial DFU: adafruit-nrfutil dfu serial --package <zip> -p <port>');
-    log('');
-    die('Use the DFU path above. Cannot proceed with --ota-update on MeshCore device.');
-  }
-
-  // MeshCore .uf2 path handled above; this should not be reached.
-  die(`unexpected firmware type: ${fwPath}`);
 }
 
 async function cmdDfuEnter(deviceId) {
@@ -811,7 +798,6 @@ async function cmdRoleSet(dev, role) {
 const argv = process.argv.slice(2).filter((a) => a !== '--dry-run');
 
 // Parse explicit --port <port> option (never hard-code a port).
-let PORT_OVERRIDE = null;
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '--port' && argv[i + 1]) {
     PORT_OVERRIDE = argv[i + 1];
@@ -896,7 +882,10 @@ examples:
   }
 }
 
-main().catch((e) => {
+// Call main and handle errors
+try {
+  await main();
+} catch (e) {
   console.error(e.stack || e.message || e);
   process.exit(1);
-});
+}
