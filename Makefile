@@ -12,7 +12,9 @@
 #   flash-m1-meshtastic-client      ThinkNode M1 -> Meshtastic client
 #   flash-t9-meshcore-client        GAT562 T9 -> MeshCore client   (phase 2)
 #   flash-t9-meshcore-repeater      GAT562 T9 -> MeshCore repeater (phase 2)
+#   flash-t9-meshcore-whisperos     GAT562 T9 -> MeshCore repeater (phase 2)
 #   flash-t9-meshtastic-client      GAT562 T9 -> Meshtastic client (phase 2)
+#   flash-t9-meshtastic-gat-iot     GAT562 T9 -> Meshtastic client (phase 2)
 #
 # Flashing firmware built for a different device is rejected by the JS CLI
 # (device registry lookup), so you can't brick an M1 with T9 firmware.
@@ -50,8 +52,8 @@ help:
 	@echo "    nRF Connect for Mobile + .zip         # BLE DFU, OR"
 	@echo "    adafruit-nrfutil dfu serial ...       # serial DFU"
 	@echo "  T9 targets (phase 2):"
-	@echo "    flash-t9-meshcore-client / -repeater"
-	@echo "    flash-t9-meshtastic-client"
+	@echo "    flash-t9-meshcore-client / -repeater / -whisperos"
+	@echo "    flash-t9-meshtastic-client / -gat-iot"
 	@echo ""
 	@echo "Utility targets:"
 	@echo "  make list-devices              # list attached serial ports"
@@ -96,33 +98,7 @@ $(STAMPS)/deps-adafruit-nrfutil: $(STAMPS)/deps-pipx | $(STAMPS)
 
 # ---------------- manifest + firmware downloads (real outputs) ----------------
 
-$(MANIFESTS)/thinknode_m1.json: | $(MANIFESTS)
-	@mkdir -p $(MANIFESTS)
-	node $(BIN) manifest refresh thinknode_m1
-
-M1_COMMON_DEP := $(MANIFESTS)/thinknode_m1.json
-
-$(FIRMWARES)/thinknode_m1/meshcore-companion-ble-1.19.0.uf2: $(M1_COMMON_DEP) | $(FIRMWARES)/thinknode_m1
-	@mkdir -p $(FIRMWARES)/thinknode_m1
-	node $(BIN) fw fetch thinknode_m1 meshcore-companion-ble
-
-$(FIRMWARES)/thinknode_m1/meshcore-repeater-1.19.0.uf2: $(M1_COMMON_DEP) | $(FIRMWARES)/thinknode_m1
-	@mkdir -p $(FIRMWARES)/thinknode_m1
-	node $(BIN) fw fetch thinknode_m1 meshcore-repeater
-
-$(FIRMWARES)/thinknode_m1/meshcore-room-server-1.19.0.uf2: $(M1_COMMON_DEP) | $(FIRMWARES)/thinknode_m1
-	@mkdir -p $(FIRMWARES)/thinknode_m1
-	node $(BIN) fw fetch thinknode_m1 meshcore-room-server
-
-$(FIRMWARES)/thinknode_m1/meshtastic-2.8.3-nrf52840.zip: $(M1_COMMON_DEP) | $(FIRMWARES)/thinknode_m1
-	@mkdir -p $(FIRMWARES)/thinknode_m1
-	node $(BIN) fw fetch thinknode_m1 meshtastic
-
-$(STAMPS)/firmware-synced: $(FIRMWARES)/thinknode_m1/meshcore-companion-ble-1.19.0.uf2 \
-                        $(FIRMWARES)/thinknode_m1/meshcore-repeater-1.19.0.uf2 \
-                        $(FIRMWARES)/thinknode_m1/meshcore-room-server-1.19.0.uf2 \
-                        $(FIRMWARES)/thinknode_m1/meshtastic-2.8.3-nrf52840.zip | $(STAMPS)
-	@touch $@
+include Makefile.frag
 
 # ---------------- default target: sync everything ----------------
 
@@ -136,17 +112,27 @@ fw-sync: $(STAMPS)/deps-brew \
 # ---------------- flash targets (depend on real firmware files) ----------------
 # flash-<device>-<protocol>-<mode> — wrong device firmware is rejected by CLI
 
-flash-m1-meshcore-client: $(FIRMWARES)/thinknode_m1/meshcore-companion-ble-1.19.0.uf2
-	@node $(BIN) flash thinknode_m1 meshcore-companion-ble $(DRY)
+include Makefile.frag
 
-flash-m1-meshcore-repeater: $(FIRMWARES)/thinknode_m1/meshcore-repeater-1.19.0.uf2
-	@node $(BIN) flash thinknode_m1 meshcore-repeater $(DRY)
+# ---------------- user-friendly alias targets ----------------
+# These provide user-friendly names that map to the generated targets
 
-flash-m1-meshcore-room-server: $(FIRMWARES)/thinknode_m1/meshcore-room-server-1.19.0.uf2
-	@node $(BIN) flash thinknode_m1 meshcore-room-server $(DRY)
+# M1 MeshCore targets
+flash-m1-meshcore-client: flash-m1-meshcore-companion-ble-1.19.0
+flash-m1-meshcore-repeater: flash-m1-meshcore-repeater-1.19.0
+flash-m1-meshcore-room-server: flash-m1-meshcore-room-server-1.19.0
 
-flash-m1-meshtastic-client: $(FIRMWARES)/thinknode_m1/meshtastic-2.8.3-nrf52840.zip
-	@node $(BIN) flash thinknode_m1 meshtastic $(DRY)
+# M1 Meshtastic target
+flash-m1-meshtastic-client: flash-m1-meshtastic-2.8.3-nrf52840
+
+# T9 MeshCore targets
+flash-t9-meshcore-client: flash-t9-meshcore-mishmesh-1.19.0
+flash-t9-meshcore-repeater: flash-t9-meshcore-meshmesh-1.19.0
+flash-t9-meshcore-whisperos: flash-t9-meshcore-whisperos-latest
+
+# T9 Meshtastic targets
+flash-t9-meshtastic-client: flash-t9-meshtastic-mtools-t9-2.8.1
+flash-t9-meshtastic-gat-iot: flash-t9-meshtastic-gat-iot-t9-2.8.0
 
 # ---------------- utility targets ----------------
 
@@ -183,12 +169,12 @@ meshtastic-role-router-client: meshtastic-set-role
 	@$(MAKE) meshtastic-set-role DEVICE=$(DEVICE) ROLE=ROUTER_CLIENT
 meshtastic-role-sensor: meshtastic-set-role
 	@$(MAKE) meshtastic-set-role DEVICE=$(DEVICE) ROLE=SENSOR
-meshtastic-role-tracker: meshtastic-role-tracker
+meshtastic-role-tracker: meshtastic-set-role
 	@$(MAKE) meshtastic-set-role DEVICE=$(DEVICE) ROLE=TRACKER
 
 # ---------------- directory creation ----------------
 
-$(STAMPS) $(MANIFESTS) $(FIRMWARES)/thinknode_m1:
+$(STAMPS) $(MANIFESTS) $(FIRMWARES)/thinknode_m1 $(FIRMWARES)/gat562_t9:
 	@mkdir -p $@
 
 # ---------------- cleanup ----------------

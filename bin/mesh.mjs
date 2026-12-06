@@ -16,7 +16,7 @@
 //   config-set <dev> power=.. region=.. mode=..   set tx_power / region / operating mode
 //   erase <dev>                        flash factory-erase .uf2 before switching protocol
 
-import { basename, join } from 'node:path';
+import { basename, join, dirname } from 'node:path';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import {
   listDevices,
@@ -472,11 +472,16 @@ async function cmdFlash(deviceId, mode, transport) {
     log(`no serial port detected — skipping device identity check`);
   }
 
-  // BT OTA alternative (non-UF2 path): use phone app, not this CLI.
+  // BT OTA alternative: use phone app or CLI tools for Bluetooth DFU
   if (transport === 'bt') {
-    log(`BLE OTA path: use ${BLE_APPS[deviceId] || 'nRF Connect for Mobile'}:`);
-    log(`  ${fwPath}`);
-    log('  (Bluetooth DFU cannot be scripted from this CLI — use the phone app.)');
+    log(`BLE DFU path: use ${BLE_APPS[deviceId] || 'nRF Connect for Mobile'} or adafruit-nrfutil:`);
+    log(`  Firmware: ${fwPath}`);
+    if (isUf2 && isMeshcore) {
+      log('  For MeshCore .uf2: use nRF Connect for Mobile or adafruit-nrfutil with Bluetooth');
+    } else if (!isUf2 && !isMeshcore) {
+      log('  For Meshtastic .zip: use Meshtastic app (iOS/Android) or nRF Connect for Mobile');
+    }
+    log('  (Bluetooth DFU requires putting device in DFU mode first)');
     return;
   }
 
@@ -716,6 +721,9 @@ async function cmdErase(dev) {
       return;
     }
     log(`erase bundle not cached yet: ${fwPath}`);
+    // Ensure directory exists
+    const dir = dirname(fwPath);
+    await import('node:fs/promises').then(fs => fs.mkdir(dir, { recursive: true }));
     const result = await download(bundle.url, new URL(fwPath, `file://${  ROOT}`));
     log(`downloaded erase bundle: ${result}`);
   }

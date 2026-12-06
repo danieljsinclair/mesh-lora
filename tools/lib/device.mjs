@@ -12,7 +12,7 @@ const ROOT = new URL('../..', import.meta.url).pathname.replace(/\/$/, ''); // r
 // `firmwares[].sha256` is verified on every fetch; empty means "verify not yet pinned".
 // `keypad`: 'full' | 'partial' | 'none'. `reset_required`: physical reset double-click needed for USB UF2.
 
-const DEVICES = {
+export const DEVICES = {
   thinknode_m1: {
     label: 'ThinkNode M1',
     chip: 'nrf52840',
@@ -21,6 +21,7 @@ const DEVICES = {
     maintainer: 'meshcore-dev / upstream',
     source: 'prebuilt',
     note: 'E-ink node. No per-device Meshtastic uf2 in upstream manifest (generic nrf52840 only).',
+    aliases: ['m1'],
     firmwares: [
       {
         name: 'meshcore-companion-ble-1.19.0',
@@ -86,6 +87,109 @@ const DEVICES = {
         serial: true,
         reset_required: true,
         note: 'Generic nrf52840 build, no per-device uf2. Reference only.',
+      },
+    ],
+    erase: {
+      name: 'meshtastic-nrf52-factory-erase-v3-s140-7.3.0',
+      url: 'https://raw.githubusercontent.com/meshtastic/firmware/develop/bin/Meshtastic_nRF52_factory_erase_v3_S140_7.3.0.uf2',
+      filename: 'factory-erase.uf2',
+      sha256: '',
+      note: 'Flash first when switching Meshtastic <-> MeshCore',
+    },
+  },
+  gat562_t9: {
+    label: 'GAT562 T9 (MTools Tec)',
+    chip: 'nrf52840',
+    serialHint: '/dev/cu.usbmodem*',
+    productName: 'GAT562',
+    maintainer: 'MTools Tec / GAT-IoT',
+    source: 'prebuilt',
+    note: 'T9 keyboard device. Supports MeshCore (MishMesh, MeshMesh, WhisperOS) and Meshtastic (MTools Tec build).',
+    aliases: ['t9'],
+    firmwares: [
+      {
+        name: 'meshcore-mishmesh-1.19.0',
+        version: '1.19.0',
+        mode: 'client',
+        protocol: 'meshcore',
+        chip: 'nrf52840',
+        source: 'prebuilt',
+        url: 'https://github.com/burakcan/MeshCore-mishmesh/releases/download/mishmesh-v1.7.0/GAT562_30S_Mesh_Kit_companion_radio_ble_mishmesh_mm-v1.7.0_mc-v1.18.0-1809e67.uf2',
+        filename: 'meshcore-mishmesh-1.19.0.uf2',
+        sha256: '',
+        size: 800000,
+        keypad: 'full',
+        ble: true,
+        serial: true,
+        reset_required: true,
+      },
+      {
+        name: 'meshcore-meshmesh-1.19.0',
+        version: '1.19.0',
+        mode: 'client',
+        protocol: 'meshcore',
+        chip: 'nrf52840',
+        source: 'prebuilt',
+        url: 'https://github.com/IKrasnodymov/meshmesh/releases/download/v1.19.0/GAT562_T9_companion_radio_ble-v1.19.0.uf2',
+        filename: 'meshcore-meshmesh-1.19.0.uf2',
+        sha256: '',
+        size: 800000,
+        keypad: 'full',
+        ble: true,
+        serial: true,
+        reset_required: true,
+        note: 'MeshMesh build for GAT562 T9 - check GitHub releases for availability (may not be published yet)',
+      },
+      {
+        name: 'meshcore-whisperos-latest',
+        version: 'latest',
+        mode: 'client',
+        protocol: 'meshcore',
+        chip: 'nrf52840',
+        source: 'prebuilt',
+        url: 'https://github.com/ssaprus/WhisperOS/releases/download/v1.5/gat562_30s_mesh_kit-whisper-1.5-b53db1a-sc-kb.uf2',
+        filename: 'meshcore-whisperos-latest.uf2',
+        sha256: '',
+        size: 800000,
+        keypad: 'full',
+        ble: true,
+        serial: true,
+        reset_required: true,
+        note: 'WhisperOS build for GAT562 T9 with keypad support - v1.5',
+      },
+      {
+        name: 'meshtastic-mtools-t9-2.8.1',
+        version: '2.8.1',
+        mode: 'client',
+        protocol: 'meshtastic',
+        chip: 'nrf52840',
+        source: 'prebuilt',
+        url: 'https://github.com/MToolsTec/firmware/releases/download/v2.8.1/gat562_t9-2.8.1.zip',
+        filename: 'meshtastic-mtools-t9-2.8.1.zip',
+        sha256: '',
+        size: 50000000,
+        keypad: 'full',
+        ble: true,
+        serial: true,
+        reset_required: true,
+        note: 'MTools Tec Meshtastic build with full T9 keyboard support',
+      },
+      {
+        name: 'meshtastic-gat-iot-t9-2.8.0',
+        version: '2.8.0',
+        mode: 'client',
+        protocol: 'meshtastic',
+        chip: 'nrf52840',
+        source: 'prebuilt',
+        url: 'https://flasher.gat-iot.com/flasher/api/file/MT-GAT562-T9-stable-v2.8.0',
+        filename: 'meshtastic-gat-iot-t9-2.8.0.zip',
+        sha256: '',
+        size: 50000000,
+        keypad: 'full',
+        ble: true,
+        serial: true,
+        reset_required: true,
+        note: 'GAT-IoT Meshtastic build with full T9 keyboard support',
       },
     ],
     erase: {
@@ -167,7 +271,13 @@ export function manifestPath(deviceId) {
 }
 
 export function firmwarePath(deviceId, filename) {
-  return repoPath('builds', 'firmwares', deviceId, filename);
+  // Resolve alias to canonical ID first
+  const ALIASES = {
+    m1: 'thinknode_m1',
+    t9: 'gat562_t9',
+  };
+  const canonicalId = ALIASES[deviceId] || deviceId;
+  return repoPath('builds', 'firmwares', canonicalId, filename);
 }
 
 // Helper: does a firmware file exist on disk with the right name?
