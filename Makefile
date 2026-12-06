@@ -9,6 +9,7 @@
 #   flash-m1-meshcore-client        ThinkNode M1 -> MeshCore client (companion)
 #   flash-m1-meshcore-repeater      ThinkNode M1 -> MeshCore repeater
 #   flash-m1-meshcore-room-server   ThinkNode M1 -> MeshCore room server
+#   flash-m1-meshcore-usb-client    ThinkNode M1 -> MeshCore client (USB)
 #   flash-m1-meshtastic-client      ThinkNode M1 -> Meshtastic client
 #   flash-t9-meshcore-client        GAT562 T9 -> MeshCore client   (phase 2)
 #   flash-t9-meshcore-repeater      GAT562 T9 -> MeshCore repeater (phase 2)
