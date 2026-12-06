@@ -91,9 +91,10 @@ function selectPort() {
 // Poll /Volumes for the nRF52840 bootloader volume (e.g. ELECROWBOOT).
 // Returns the mount path, or null if nothing mounts within timeoutMs.
 // Used after meshtastic --enter-dfu reboots the device into bootloader mode.
-async function waitForBootVolume(timeoutMs = 30000) {
+async function waitForBootVolume(timeoutMs = 60000) {
   const start = Date.now();
   const pollInterval = 1000;
+  log(`waiting for bootloader volume to mount (timeout: ${timeoutMs/1000}s)...`);
   while (Date.now() - start < timeoutMs) {
     try {
       const entries = readdirSync('/Volumes');
@@ -463,9 +464,10 @@ function getFlashPath(currentState, targetFirmware) {
 // Flash MeshCore .uf2 via USB mass storage (dd copy to boot volume)
 async function flashMeshCoreUf2(port, fwPath, targetDeviceId) {
   // Wait for the bootloader volume to mount (user pressed reset button)
-  const bootVol = await waitForBootVolume();
+  // Use 120s timeout as user may need time to physically press reset
+  const bootVol = await waitForBootVolume(120000);
   if (!bootVol) {
-    die(`bootloader volume did not mount under /Volumes. Double-click the reset button and try again.`);
+    die(`bootloader volume did not mount under /Volumes after 60s. Double-click the reset button and try again.`);
   }
   log(`bootloader volume mounted: ${bootVol}`);
 
@@ -473,14 +475,21 @@ async function flashMeshCoreUf2(port, fwPath, targetDeviceId) {
   for (let attempt = 1; attempt <= 5; attempt++) {
     try {
       log(`copying ${fwPath} to ${bootVol} (attempt ${attempt}/5) ...`);
-      // Use dd with status=progress for progress indicator
-      await run('dd', [ `if=${fwPath}`, `of=${bootVol}/${basename(fwPath)}`, 'bs=64k', 'conv=fsync', 'status=progress' ], { stdio: 'inherit' });
+      // Use dd with progress via stderr
+      await run('dd', [ `if=${fwPath}`, `of=${bootVol}/${basename(fwPath)}`, 'bs=64k', 'conv=fsync' ], { stdio: 'pipe' });
+      // sync to ensure write completes
+      await run('sync', [], { stdio: 'pipe' });
       log('firmware copied successfully. Device should reboot into MeshCore automatically.');
       log(`After flashing, run: node bin/mesh.mjs verify ${targetDeviceId}`);
       return;
     } catch (e) {
       log(`copy attempt ${attempt}/5 failed: ${e.stderr || e.message}`);
       if (attempt < 5) {
+        // Properly eject/eject the volume before retry
+        try {
+          await run('diskutil', ['eject', bootVol], { stdio: 'pipe' });
+        } catch {}
+        await new Promise(r => setTimeout(r, 2000));
         const bootVol2 = await waitForBootVolume(5000);
         if (!bootVol2) break;
       }
@@ -592,7 +601,7 @@ async function cmdFlash(deviceId, mode, transport) {
   }
 
   if (flashPath === 'uf2-dfu' || flashPath === 'uf2-reset') {
-    // MeshCore .uf2 path
+    // MeshCore .uf2 path - only way to enter bootloader is physical reset
     if (dfuMethod === 'meshtastic-enter-dfu') {
       // Meshtastic device: use meshtastic --enter-dfu
       log('entering DFU bootloader via meshtastic CLI (meshtastic --enter-dfu)...');
@@ -603,11 +612,10 @@ async function cmdFlash(deviceId, mode, transport) {
         log('(enter-dfu exit code non-zero — expected, device is rebooting)');
       }
     } else if (dfuMethod === 'physical-reset') {
-      // MeshCore or unknown device: physical reset button required
-      log('DEVICE IS RUNNING MESHCORE (or unknown). Physical reset button required.');
+      // MeshCore device: only physical reset button works
+      log('DEVICE IS RUNNING MESHCORE. Physical reset button required.');
       log('Please double-click the reset button on the device to enter DFU mode.');
       log('Waiting for bootloader volume to mount...');
-      // Don't try meshtastic --enter-dfu, it won't work
     } else if (dfuMethod === 'already-in-bootloader') {
       log('device already in bootloader, proceeding to copy...');
     }
@@ -661,46 +669,52 @@ async function cmdVerify(dev) {
   let deviceInfo = { port };
   let verified = false;
 
+  // Try meshcore-cli first (for MeshCore devices), then meshtastic
   try {
-    await requireTool('meshtastic');
-    const out = await run('meshtastic', ['--port', port, '--info'], { stdio: 'pipe' });
+    await requireTool('meshcore-cli');
+    const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe' });
     log(out.stdout);
-    // extract key fields for a clean summary
     const info = out.stdout;
-    const fw = info.match(/firmware[^\n]*/i);
-    const region = info.match(/region[^\n]*/i);
-    const node = info.match(/node[^\n]*/i);
-    const nodeId = info.match(/nodeId[^\n]*/i) || info.match(/myId[^\n]*/i) || info.match(/publicKey[^\n]*/i);
-    if (fw || region || node) {
+    const nodeId = info.match(/node[_-]?id[^\n]*/i) || info.match(/public[_-]?key[^\n]*/i) || info.match(/my[_-]?id[^\n]*/i);
+    const name = info.match(/name[^\n]*/i);
+    const fw = info.match(/fw[^\n]*/i);
+    if (fw || name) {
       log('--- summary ---');
       if (fw) log(fw[0]);
-      if (region) log(region[0]);
-      if (node) log(node[0]);
+      if (name) log(name[0]);
       if (nodeId) log(nodeId[0]);
     }
-    deviceInfo = { ...deviceInfo, protocol: 'meshtastic', firmware: fw?.[0], region: region?.[0], nodeId: nodeId?.[0], node: node?.[0] };
+    deviceInfo = { ...deviceInfo, protocol: 'meshcore', nodeId: nodeId?.[0], name: name?.[0], firmware: fw?.[0] };
     verified = true;
   } catch (e) {
-    log(`meshtastic --info failed: ${e.stderr || e.message}`);
+    log(`meshcore-cli info failed: ${e.stderr || e.message}`);
   }
 
   if (!verified) {
     try {
-      await requireTool('meshcore-cli');
-      const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe' });
+      await requireTool('meshtastic');
+      const out = await run('meshtastic', ['--port', port, '--info'], { stdio: 'pipe' });
       log(out.stdout);
       const info = out.stdout;
-      // MeshCore info format varies - try to extract node ID
-      const nodeId = info.match(/node[_-]?id[^\n]*/i) || info.match(/public[_-]?key[^\n]*/i) || info.match(/my[_-]?id[^\n]*/i);
-      deviceInfo = { ...deviceInfo, protocol: 'meshcore', nodeId: nodeId?.[0] };
+      const fw = info.match(/firmware[^\n]*/i);
+      const region = info.match(/region[^\n]*/i);
+      const node = info.match(/node[^\n]*/i);
+      const nodeId = info.match(/nodeId[^\n]*/i) || info.match(/myId[^\n]*/i) || info.match(/publicKey[^\n]*/i);
+      if (fw || region || node) {
+        log('--- summary ---');
+        if (fw) log(fw[0]);
+        if (region) log(region[0]);
+        if (node) log(node[0]);
+        if (nodeId) log(nodeId[0]);
+      }
+      deviceInfo = { ...deviceInfo, protocol: 'meshtastic', firmware: fw?.[0], region: region?.[0], nodeId: nodeId?.[0], node: node?.[0] };
       verified = true;
     } catch (e) {
-      log(`meshcore-cli info failed: ${e.stderr || e.message}`);
+      log(`meshtastic --info failed: ${e.stderr || e.message}`);
     }
   }
 
   if (verified) {
-    // Cache device info for future reference
     await cacheDeviceInfo(dev, deviceInfo);
     log('verify: device reachable ✔');
     return;
