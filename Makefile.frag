@@ -33,21 +33,9 @@ $(FIRMWARES)/gat562_t9/meshcore-mishmesh-1.19.0.uf2: $(MANIFESTS)/gat562_t9.json
 	@mkdir -p $(FIRMWARES)/gat562_t9
 	@if [ "$(DRY)" = "--dry-run" ]; then echo "[dry-run] would fetch meshcore-mishmesh-1.19.0.uf2"; else node $(BIN) fw fetch gat562_t9 meshcore-mishmesh-1.19.0; fi
 
-$(FIRMWARES)/gat562_t9/meshcore-meshmesh-1.19.0.uf2: $(MANIFESTS)/gat562_t9.json | $(FIRMWARES)/gat562_t9
-	@mkdir -p $(FIRMWARES)/gat562_t9
-	@if [ "$(DRY)" = "--dry-run" ]; then echo "[dry-run] would fetch meshcore-meshmesh-1.19.0.uf2"; else node $(BIN) fw fetch gat562_t9 meshcore-meshmesh-1.19.0; fi
-
 $(FIRMWARES)/gat562_t9/meshcore-whisperos-latest.uf2: $(MANIFESTS)/gat562_t9.json | $(FIRMWARES)/gat562_t9
 	@mkdir -p $(FIRMWARES)/gat562_t9
 	@if [ "$(DRY)" = "--dry-run" ]; then echo "[dry-run] would fetch meshcore-whisperos-latest.uf2"; else node $(BIN) fw fetch gat562_t9 meshcore-whisperos-latest; fi
-
-$(FIRMWARES)/gat562_t9/meshtastic-mtools-t9-2.8.1.zip: $(MANIFESTS)/gat562_t9.json | $(FIRMWARES)/gat562_t9
-	@mkdir -p $(FIRMWARES)/gat562_t9
-	@if [ "$(DRY)" = "--dry-run" ]; then echo "[dry-run] would fetch meshtastic-mtools-t9-2.8.1.zip"; else node $(BIN) fw fetch gat562_t9 meshtastic-mtools-t9-2.8.1; fi
-
-$(FIRMWARES)/gat562_t9/meshtastic-gat-iot-t9-2.8.0.zip: $(MANIFESTS)/gat562_t9.json | $(FIRMWARES)/gat562_t9
-	@mkdir -p $(FIRMWARES)/gat562_t9
-	@if [ "$(DRY)" = "--dry-run" ]; then echo "[dry-run] would fetch meshtastic-gat-iot-t9-2.8.0.zip"; else node $(BIN) fw fetch gat562_t9 meshtastic-gat-iot-t9-2.8.0; fi
 
 # ---------------- flash targets (depend on real firmware files) ----------------
 
@@ -69,15 +57,6 @@ flash-m1-meshtastic-2.8.3-nrf52840: $(FIRMWARES)/thinknode_m1/meshtastic-2.8.3-n
 flash-t9-meshcore-mishmesh-1.19.0: $(FIRMWARES)/gat562_t9/meshcore-mishmesh-1.19.0.uf2
 	@node $(BIN) flash gat562_t9 meshcore-mishmesh-1.19.0 $(DRY)
 
-flash-t9-meshcore-meshmesh-1.19.0: $(FIRMWARES)/gat562_t9/meshcore-meshmesh-1.19.0.uf2
-	@node $(BIN) flash gat562_t9 meshcore-meshmesh-1.19.0 $(DRY)
-
 flash-t9-meshcore-whisperos-latest: $(FIRMWARES)/gat562_t9/meshcore-whisperos-latest.uf2
 	@node $(BIN) flash gat562_t9 meshcore-whisperos-latest $(DRY)
-
-flash-t9-meshtastic-mtools-t9-2.8.1: $(FIRMWARES)/gat562_t9/meshtastic-mtools-t9-2.8.1.zip
-	@node $(BIN) flash gat562_t9 meshtastic-mtools-t9-2.8.1 $(DRY)
-
-flash-t9-meshtastic-gat-iot-t9-2.8.0: $(FIRMWARES)/gat562_t9/meshtastic-gat-iot-t9-2.8.0.zip
-	@node $(BIN) flash gat562_t9 meshtastic-gat-iot-t9-2.8.0 $(DRY)
 
