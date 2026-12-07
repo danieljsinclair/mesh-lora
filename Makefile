@@ -31,14 +31,19 @@ REPORTS := $(BUILDS)/reports
 
 # ---------------- default target ----------------
 
+# all: full CI pipeline - offline (sync + list) -> build -> test -> smoke-test
 all: offline build test smoke-test
+
+# offline: sync firmware + list firmwares (default dev workflow)
+offline: sync-fw list-fw
 
 help:
 	@echo "mesh-lora — offline mesh comms kit"
 	@echo ""
 	@echo "Workflow:"
 	@echo "  git clone <repo> mesh-lora && cd mesh-lora"
-	@echo "  make offline                    # install prereqs + download + verify all firmware + list"
+	@echo "  make                       # full CI pipeline (offline + build + test + smoke-test)"
+	@echo "  make offline               # install prereqs + download + verify all firmware + list"
 	@echo "  make flash-m1-meshcore-client   # flash ThinkNode M1 to MeshCore client"
 	@echo "  make verify-device DEVICE=m1    # confirm firmware / region / node id"
 	@echo ""
@@ -72,11 +77,11 @@ help:
 	@echo "  make meshtastic-role-tracker DEVICE=m1      # GPS tracker"
 	@echo ""
 	@echo "CI/CD targets:"
-	@echo "  make offline                    # sync firmware + list firmwares"
-	@echo "  make build                      # build all components (placeholder)"
-	@echo "  make test                       # run unit tests (placeholder)"
-	@echo "  make smoke-test                 # run smoke tests (placeholder)"
-	@echo "  make all                        # full CI pipeline: offline + build + test + smoke-test"
+	@echo "  make offline                   # sync firmware + list firmwares"
+	@echo "  make build                     # build all components (placeholder)"
+	@echo "  make test                      # run unit tests (placeholder)"
+	@echo "  make smoke-test                # run smoke tests (placeholder)"
+	@echo "  make all                       # full CI pipeline: offline + build + test + smoke-test"
 	@echo ""
 	@echo "Work offline after first 'make offline': firmware cached in builds/firmwares/"
 
@@ -105,6 +110,10 @@ $(MANIFESTS)/deps-meshcore-cli: $(MANIFESTS)/deps-pipx
 $(MANIFESTS)/deps-adafruit-nrfutil: $(MANIFESTS)/deps-pipx
 	@command -v adafruit-nrfutil >/dev/null 2>&1 || { echo "ERROR: adafruit-nrfutil not found"; exit 1; }
 	@touch $@
+
+# ---------------- prerequisite target for CI (install all prereqs) ----------------
+
+prereqs: $(MANIFESTS)/deps-adafruit-nrfutil
 
 # ---------------- manifest + firmware downloads (real outputs) ----------------
 

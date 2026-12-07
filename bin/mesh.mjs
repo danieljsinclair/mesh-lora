@@ -406,11 +406,13 @@ async function detectDeviceState(port, skipCliProbe = false) {
     return 'unknown';
   }
 
-  // Try meshcore-cli first (MeshCore devices respond)
+  // Try meshcore-cli first (MeshCore devices respond) - suppress stderr to avoid noise
+  // meshcore-cli outputs connection logs to stderr even on success, so we check stderr too
   try {
     await requireTool('meshcore-cli');
-    const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe' });
-    if (out.stdout && !out.stdout.includes('ERROR')) {
+    const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe', suppressStderr: true });
+    const output = out.stdout + out.stderr;
+    if (output && (output.includes('Connected') || output.includes('Connected to') || output.includes('fw') || output.includes('version') || output.includes('name') || output.includes('public_key') || output.includes('adv_type') || output.includes('tx_power') || output.includes('name') || output.includes('Connected to'))) {
       return 'meshcore';
     }
   } catch {
@@ -420,7 +422,7 @@ async function detectDeviceState(port, skipCliProbe = false) {
   // Try meshtastic --info (Meshtastic devices respond)
   try {
     await requireTool('meshtastic');
-    const out = await run('meshtastic', ['--port', port, '--info'], { stdio: 'pipe' });
+    const out = await run('meshtastic', ['--port', port, '--info'], { stdio: 'pipe', suppressStderr: true });
     if (out.stdout && out.stdout.includes('firmwareEdition')) {
       return 'meshtastic';
     }
@@ -591,27 +593,32 @@ async function cmdFlash(deviceId, mode, transport) {
   // STATE MACHINE: detect current device state and choose flash path
   // For MeshCore .uf2, we know we need bootloader mode - don't probe the port
   const skipProbe = isMeshcore && isUf2;
-  const currentState = await detectDeviceState(port, skipProbe);
-  const flashInfo = getFlashPath(currentState, firmware);
-  const flashPath = flashInfo.path;
-  const dfuMethod = flashInfo.dfuMethod;
-
-  log(`detected device state: ${currentState} -> flash path: ${flashPath}, dfuMethod: ${dfuMethod}`);
+  let currentState = await detectDeviceState(port, skipProbe);
 
   // Fault tolerance: verify the connected device matches the target before flashing.
   // BUT skip this check if device is in bootloader mode (port not accessible)
-  if (!DRY && port && currentState !== 'bootloader') {
+  if (!DRY && port) {
     const connected = await readConnectedDevice(port);
     const match = deviceMatchesTarget(connected, deviceId);
     if (!match.ok) {
       die(`device mismatch — will not flash:\n  target: ${d.label} (${deviceId})\n  ${match.reason}`);
     }
     log(`device identity check passed: ${d.label}`);
-  } else if (!DRY && currentState === 'bootloader') {
-    log(`device in bootloader mode — skipping identity check (port not accessible)`);
+
+    // If identity check passed, we know it's MeshCore - use that for state
+    if (currentState === 'unknown' && isMeshcore) {
+      currentState = 'meshcore';
+    }
   } else if (!DRY) {
     log(`no serial port detected — skipping device identity check`);
   }
+
+  // Determine flash path based on (possibly corrected) state
+  const flashInfo = getFlashPath(currentState, firmware);
+  const flashPath = flashInfo.path;
+  const dfuMethod = flashInfo.dfuMethod;
+
+  log(`detected device state: ${currentState} -> flash path: ${flashPath}, dfuMethod: ${dfuMethod}`);
 
   // BT OTA alternative: use phone app or CLI tools for Bluetooth DFU
   if (transport === 'bt') {
@@ -652,14 +659,13 @@ async function cmdFlash(deviceId, mode, transport) {
       // MeshCore device: try 1200-baud touch first (15s), then physical reset fallback
       log('DEVICE IS RUNNING MESHCORE. Attempting 1200-baud touch to trigger USB DFU mode (15s)...');
       try {
-        await run('stty', ['-f', port, '1200'], { stdio: 'pipe' });
+        await run('stty', ['-f', port, '1200'], { stdio: 'pipe', suppressStderr: true });
         log('1200-baud touch sent, waiting for bootloader (15s)...');
         const bootVolQuick = await waitForBootVolume(15000);
-        if (bootVolQuick) {
-          log('bootloader volume mounted via 1200-baud touch');
-        } else {
+        if (!bootVolQuick) {
           throw new Error('1200-baud touch timeout');
         }
+        log('bootloader volume mounted via 1200-baud touch');
       } catch (e) {
         log(`1200-baud touch failed: ${e.stderr || e.message}. Falling back to physical reset.`);
         log('DEVICE IS RUNNING MESHCORE. Physical reset button required.');
@@ -723,8 +729,7 @@ async function cmdVerify(dev) {
   // Try meshcore-cli first (for MeshCore devices)
   try {
     await requireTool('meshcore-cli');
-    const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe' });
-    log(out.stdout);
+    const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe', suppressStderr: true });
     const info = out.stdout;
     const nodeId = info.match(/node[_-]?id[^\n]*/i) || info.match(/public[_-]?key[^\n]*/i) || info.match(/my[_-]?id[^\n]*/i);
     const name = info.match(/name[^\n]*/i);
@@ -744,8 +749,7 @@ async function cmdVerify(dev) {
   if (!verified) {
     try {
       await requireTool('meshtastic');
-      const out = await run('meshtastic', ['--port', port, '--info'], { stdio: 'pipe' });
-      log(out.stdout);
+      const out = await run('meshtastic', ['--port', port, '--info'], { stdio: 'pipe', suppressStderr: true });
       const info = out.stdout;
       const fw = info.match(/firmware[^\n]*/i);
       const region = info.match(/region[^\n]*/i);
@@ -760,8 +764,8 @@ async function cmdVerify(dev) {
       }
       deviceInfo = { ...deviceInfo, protocol: 'meshtastic', firmware: fw?.[0], region: region?.[0], nodeId: nodeId?.[0], node: node?.[0] };
       verified = true;
-    } catch (e) {
-      log(`meshtastic --info failed: ${e.stderr || e.message}`);
+    } catch {
+      // Expected fallback - don't log error
     }
   }
 
