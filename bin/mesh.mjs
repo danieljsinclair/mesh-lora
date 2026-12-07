@@ -461,16 +461,45 @@ function getFlashPath(currentState, targetFirmware) {
   return { path: 'unsupported', dfuMethod: 'none' };
 }
 
-// Flash MeshCore .uf2 via USB mass storage (dd copy to boot volume)
+// Flash MeshCore .uf2 via serial DFU using adafruit-nrfutil (primary method, no mass storage issues)
+// Falls back to volume copy method if adafruit-nrfutil unavailable or zip not available
 async function flashMeshCoreUf2(port, fwPath, targetDeviceId) {
   // Wait for the bootloader volume to mount (user pressed reset button)
   // Use 120s timeout as user may need time to physically press reset
-  let bootVol = await waitForBootVolume(120000);
+  const bootVol = await waitForBootVolume(120000);
   if (!bootVol) {
     die(`bootloader volume did not mount under /Volumes after 120s. Double-click the reset button and try again.`);
   }
   log(`bootloader volume mounted: ${bootVol}`);
 
+  // Try adafruit-nrfutil serial DFU first (no mass storage, no eject issues)
+  // Device is already in DFU mode (bootloader mounted), so don't use --touch 1200
+  try {
+    await run('adafruit-nrfutil', ['version'], { stdio: 'ignore' });
+    // Check if zip version exists locally
+    const zipPath = fwPath.replace(/\.uf2$/, '.zip');
+    try {
+      await run('test', ['-f', zipPath], { stdio: 'ignore' });
+      log(`using adafruit-nrfutil serial DFU with ${zipPath}`);
+      // Device is already in DFU mode (bootloader mounted), so NO --touch 1200
+      await run('adafruit-nrfutil', [
+        'dfu', 'serial',
+        '--package', zipPath,
+        '-p', port,
+        '-b', '115200',
+        '--singlebank'
+      ], { stdio: 'inherit' });
+      log('firmware flashed successfully via adafruit-nrfutil serial DFU (no mass storage, no eject issues)');
+      log(`After flashing, run: node bin/mesh.mjs verify ${targetDeviceId}`);
+      return;
+    } catch (e) {
+      log(`adafruit-nrfutil serial DFU failed (zip not found or DFU failed), falling back to volume copy...`);
+    }
+  } catch {
+    log('adafruit-nrfutil not found, will use volume copy method');
+  }
+
+  // Fallback: volume copy method (original implementation)
   // Copy firmware using dd with progress
   // Success = dd returns 0 (write completed) - device will reboot and volume disappears
   // Failure = dd returns non-zero (actual write error) - retry only if volume still mounted
@@ -609,7 +638,7 @@ async function cmdFlash(deviceId, mode, transport) {
   }
 
   if (flashPath === 'uf2-dfu' || flashPath === 'uf2-reset') {
-    // MeshCore .uf2 path - only way to enter bootloader is physical reset
+    // MeshCore .uf2 path - put device in DFU mode first, then flash
     if (dfuMethod === 'meshtastic-enter-dfu') {
       // Meshtastic device: use meshtastic --enter-dfu
       log('entering DFU bootloader via meshtastic CLI (meshtastic --enter-dfu)...');
@@ -620,10 +649,24 @@ async function cmdFlash(deviceId, mode, transport) {
         log('(enter-dfu exit code non-zero — expected, device is rebooting)');
       }
     } else if (dfuMethod === 'physical-reset') {
-      // MeshCore device: only physical reset button works
-      log('DEVICE IS RUNNING MESHCORE. Physical reset button required.');
-      log('Please double-click the reset button on the device to enter DFU mode.');
-      log('Waiting for bootloader volume to mount...');
+      // MeshCore device: try 1200-baud touch first (15s), then physical reset fallback
+      log('DEVICE IS RUNNING MESHCORE. Attempting 1200-baud touch to trigger USB DFU mode (15s)...');
+      try {
+        await run('stty', ['-f', port, '1200'], { stdio: 'pipe' });
+        log('1200-baud touch sent, waiting for bootloader (15s)...');
+        const bootVolQuick = await waitForBootVolume(15000);
+        if (bootVolQuick) {
+          log('bootloader volume mounted via 1200-baud touch');
+        } else {
+          throw new Error('1200-baud touch timeout');
+        }
+      } catch (e) {
+        log(`1200-baud touch failed: ${e.stderr || e.message}. Falling back to physical reset.`);
+        log('DEVICE IS RUNNING MESHCORE. Physical reset button required.');
+        log('Please double-click the reset button on the device to enter DFU mode.');
+        log('The device will appear as a USB drive (ELECROWBOOT) when in DFU mode.');
+        log('Waiting for bootloader volume to mount (60s timeout, press reset now)...');
+      }
     } else if (dfuMethod === 'already-in-bootloader') {
       log('device already in bootloader, proceeding to copy...');
     }
