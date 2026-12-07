@@ -465,13 +465,17 @@ function getFlashPath(currentState, targetFirmware) {
 async function flashMeshCoreUf2(port, fwPath, targetDeviceId) {
   // Wait for the bootloader volume to mount (user pressed reset button)
   // Use 120s timeout as user may need time to physically press reset
-  const bootVol = await waitForBootVolume(120000);
+  let bootVol = await waitForBootVolume(120000);
   if (!bootVol) {
-    die(`bootloader volume did not mount under /Volumes after 60s. Double-click the reset button and try again.`);
+    die(`bootloader volume did not mount under /Volumes after 120s. Double-click the reset button and try again.`);
   }
   log(`bootloader volume mounted: ${bootVol}`);
 
   // Copy firmware using dd with progress
+  // Success = dd returns 0 (write completed) - device will reboot and volume disappears
+  // Failure = dd returns non-zero (actual write error) - retry only if volume still mounted
+  // Don't retry on volume disappearance after successful dd - that's expected success
+  // Don't use diskutil eject between retries - it causes "disk not ejected properly" warnings
   for (let attempt = 1; attempt <= 5; attempt++) {
     try {
       log(`copying ${fwPath} to ${bootVol} (attempt ${attempt}/5) ...`);
@@ -483,15 +487,19 @@ async function flashMeshCoreUf2(port, fwPath, targetDeviceId) {
       log(`After flashing, run: node bin/mesh.mjs verify ${targetDeviceId}`);
       return;
     } catch (e) {
+      // dd failed - actual write error, retry if attempts remain
       log(`copy attempt ${attempt}/5 failed: ${e.stderr || e.message}`);
       if (attempt < 5) {
-        // Properly eject/eject the volume before retry
-        try {
-          await run('diskutil', ['eject', bootVol], { stdio: 'pipe' });
-        } catch {}
+        // Wait briefly and check if volume still mounted (no eject - device may have rebooted)
         await new Promise(r => setTimeout(r, 2000));
-        const bootVol2 = await waitForBootVolume(5000);
-        if (!bootVol2) break;
+        const bootVol2 = await waitForBootVolume(10000);
+        if (!bootVol2) {
+          // Volume disappeared but dd failed - device state unknown, don't retry
+          die('bootloader volume disappeared after failed write - device may be in inconsistent state. Please double-click reset and try again.');
+        }
+        // Volume still mounted, update reference and retry
+        bootVol = bootVol2;
+        log('bootloader volume still mounted, retrying...');
       }
     }
   }
@@ -669,7 +677,7 @@ async function cmdVerify(dev) {
   let deviceInfo = { port };
   let verified = false;
 
-  // Try meshcore-cli first (for MeshCore devices), then meshtastic
+  // Try meshcore-cli first (for MeshCore devices)
   try {
     await requireTool('meshcore-cli');
     const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe' });
@@ -686,8 +694,8 @@ async function cmdVerify(dev) {
     }
     deviceInfo = { ...deviceInfo, protocol: 'meshcore', nodeId: nodeId?.[0], name: name?.[0], firmware: fw?.[0] };
     verified = true;
-  } catch (e) {
-    log(`meshcore-cli info failed: ${e.stderr || e.message}`);
+  } catch {
+    // Expected fallback for non-MeshCore devices - don't log error
   }
 
   if (!verified) {

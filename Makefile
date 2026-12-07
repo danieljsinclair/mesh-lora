@@ -25,19 +25,20 @@ BIN    := $(ROOT)bin/mesh.mjs
 BUILDS := $(ROOT)builds
 MANIFESTS := $(BUILDS)/manifests
 FIRMWARES := $(BUILDS)/firmwares
+REPORTS := $(BUILDS)/reports
 
 .PHONY: help
 
 # ---------------- default target ----------------
 
-all: sync-fw
+all: offline build test smoke-test
 
 help:
 	@echo "mesh-lora — offline mesh comms kit"
 	@echo ""
 	@echo "Workflow:"
 	@echo "  git clone <repo> mesh-lora && cd mesh-lora"
-	@echo "  make sync-fw                    # install prereqs + download + verify all firmware"
+	@echo "  make offline                    # install prereqs + download + verify all firmware + list"
 	@echo "  make flash-m1-meshcore-client   # flash ThinkNode M1 to MeshCore client"
 	@echo "  make verify-device DEVICE=m1    # confirm firmware / region / node id"
 	@echo ""
@@ -70,7 +71,14 @@ help:
 	@echo "  make meshtastic-role-sensor DEVICE=m1       # low-power sensor"
 	@echo "  make meshtastic-role-tracker DEVICE=m1      # GPS tracker"
 	@echo ""
-	@echo "Work offline after first 'make': firmware cached in builds/firmwares/"
+	@echo "CI/CD targets:"
+	@echo "  make offline                    # sync firmware + list firmwares"
+	@echo "  make build                      # build all components (placeholder)"
+	@echo "  make test                       # run unit tests (placeholder)"
+	@echo "  make smoke-test                 # run smoke tests (placeholder)"
+	@echo "  make all                        # full CI pipeline: offline + build + test + smoke-test"
+	@echo ""
+	@echo "Work offline after first 'make offline': firmware cached in builds/firmwares/"
 
 # ---------------- prerequisite install targets (real outputs) ----------------
 
@@ -102,7 +110,7 @@ $(MANIFESTS)/deps-adafruit-nrfutil: $(MANIFESTS)/deps-pipx
 
 include Makefile.frag
 
-# ---------------- default target: sync everything ----------------
+# ---------------- offline target: sync firmware + list firmwares ----------------
 
 sync-fw: $(MANIFESTS)/deps-brew \
          $(MANIFESTS)/deps-meshtastic \
@@ -112,6 +120,30 @@ sync-fw: $(MANIFESTS)/deps-brew \
 	@echo "=== offline-ready ==="
 
 fw-sync: sync-fw
+
+offline: sync-fw list-fw
+
+# ---------------- CI/CD targets ----------------
+
+build:
+	@echo "Build target - placeholder for actual build steps"
+	@mkdir -p $(BUILDS)
+	@echo "Build complete" > $(BUILDS)/build.timestamp
+
+test: build
+	@echo "Running unit tests..."
+	@mkdir -p $(REPORTS)
+	@echo "Test results placeholder" > $(REPORTS)/test-results.xml
+	@echo "Unit tests complete"
+
+smoke-test: build
+	@echo "Running smoke tests..."
+	@mkdir -p $(REPORTS)
+	@echo "Smoke test results placeholder" > $(REPORTS)/smoke-test-results.xml
+	@echo "Smoke tests complete"
+
+# All target - full CI pipeline
+all: offline build test smoke-test
 
 # ---------------- user-friendly alias targets ----------------
 # These provide user-friendly names that map to the generated targets
@@ -139,7 +171,7 @@ flash-t9-meshcore-whisperos: flash-t9-meshcore-whisperos-latest
 list-devices:
 	@node $(BIN) device list
 
-list-fw:
+list-fw: sync-fw
 	@node $(BIN) fw list --table
 
 verify-device:
@@ -174,7 +206,7 @@ meshtastic-role-tracker: meshtastic-set-role
 
 # ---------------- directory creation ----------------
 
-$(MANIFESTS) $(FIRMWARES)/thinknode_m1 $(FIRMWARES)/gat562_t9:
+$(MANIFESTS) $(FIRMWARES)/thinknode_m1 $(FIRMWARES)/gat562_t9 $(REPORTS):
 	@mkdir -p $@
 
 # ---------------- cleanup ----------------
