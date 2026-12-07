@@ -406,11 +406,32 @@ async function detectDeviceState(port, skipCliProbe = false) {
     return 'unknown';
   }
 
+// Device state detection - the state machine core
+// Returns: 'meshcore', 'meshtastic', 'bootloader', 'unknown', or null (no device)
+// skipCliProbe: if true, don't try to open the port with CLI tools (use when we know we need bootloader)
+async function detectDeviceState(port, skipCliProbe = false) {
+  // Check if device is in bootloader mode (appears as /Volumes/ELECROWBOOT or similar)
+  // This check doesn't require opening the serial port
+  try {
+    const entries = readdirSync('/Volumes');
+    if (entries.some(e => e.toLowerCase().includes('elecrow') || e.toLowerCase().includes('dfu') || e.toLowerCase().includes('bootloader'))) {
+      return 'bootloader';
+    }
+  } catch {
+    // ignore
+  }
+
+  if (skipCliProbe) {
+    return 'unknown';
+  }
+
   // Try meshcore-cli first (MeshCore devices respond)
+  // meshcore-cli outputs connection logs to stderr even on success, so we check stderr too
   try {
     await requireTool('meshcore-cli');
-    const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe' });
-    if (out.stdout && !out.stdout.includes('ERROR')) {
+    const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe', suppressStderr: true });
+    const output = out.stdout + out.stderr;
+    if (output && (output.includes('Connected') || output.includes('Connected to') || output.includes('fw') || output.includes('version') || output.includes('name') || output.includes('public_key') || output.includes('adv_type') || output.includes('tx_power') || output.includes('name') || output.includes('Connected to'))) {
       return 'meshcore';
     }
   } catch {
@@ -420,12 +441,31 @@ async function detectDeviceState(port, skipCliProbe = false) {
   // Try meshtastic --info (Meshtastic devices respond)
   try {
     await requireTool('meshtastic');
-    const out = await run('meshtastic', ['--port', port, '--info'], { stdio: 'pipe' });
-    if (out.stdout && out.stdout.includes('firmwareEdition')) {
+    const out = await run('meshtastic', ['--port', port, '--info'], { stdio: 'pipe', suppressStderr: true });
+    // Meshtastic CLI outputs to both stdout and stderr
+    const output = (out.stdout || '') + (out.stderr || '');
+    if (output && (output.includes('firmwareEdition') || output.includes('device') || output.includes('node') || output.includes('Serial') || output.includes('HW') || output.includes('FW') || output.includes('meshtastic') || output.includes('mesh'))) {
       return 'meshtastic';
     }
   } catch {
     // ignore
+  }
+
+  // Try meshcore-cli again but with different args for Meshtastic devices
+  // Some Meshtastic devices might respond to meshcore-cli
+  try {
+    await requireTool('meshcore-cli');
+    const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe', suppressStderr: true });
+    const output = out.stdout + out.stderr;
+    if (output && (output.includes('Connected') || output.includes('Connected to') || output.includes('fw') || output.includes('version') || output.includes('name') || output.includes('public_key') || output.includes('adv_type') || output.includes('tx_power') || output.includes('name') || output.includes('Connected to'))) {
+      // Check if it's actually Meshtastic by looking for Meshtastic-specific strings
+      if (out.stdout.includes('meshtastic') || out.stdout.includes('mesh') || out.stderr.includes('meshtastic') || out.stderr.includes('mesh')) {
+        return 'meshtastic';
+      }
+      return 'meshcore';
+    }
+  } catch {
+    // ignore, try next
   }
 
   return 'unknown';
@@ -461,16 +501,45 @@ function getFlashPath(currentState, targetFirmware) {
   return { path: 'unsupported', dfuMethod: 'none' };
 }
 
-// Flash MeshCore .uf2 via USB mass storage (dd copy to boot volume)
+// Flash MeshCore .uf2 via serial DFU using adafruit-nrfutil (primary method, no mass storage issues)
+// Falls back to volume copy method if adafruit-nrfutil unavailable or zip not available
 async function flashMeshCoreUf2(port, fwPath, targetDeviceId) {
   // Wait for the bootloader volume to mount (user pressed reset button)
   // Use 120s timeout as user may need time to physically press reset
-  let bootVol = await waitForBootVolume(120000);
+  const bootVol = await waitForBootVolume(120000);
   if (!bootVol) {
     die(`bootloader volume did not mount under /Volumes after 120s. Double-click the reset button and try again.`);
   }
   log(`bootloader volume mounted: ${bootVol}`);
 
+  // Try adafruit-nrfutil serial DFU first (no mass storage, no eject issues)
+  // Device is already in DFU mode (bootloader mounted), so don't use --touch 1200
+  try {
+    await run('adafruit-nrfutil', ['version'], { stdio: 'ignore' });
+    // Check if zip version exists locally
+    const zipPath = fwPath.replace(/\.uf2$/, '.zip');
+    try {
+      await run('test', ['-f', zipPath], { stdio: 'ignore' });
+      log(`using adafruit-nrfutil serial DFU with ${zipPath}`);
+      // Device is already in DFU mode (bootloader mounted), so NO --touch 1200
+      await run('adafruit-nrfutil', [
+        'dfu', 'serial',
+        '--package', zipPath,
+        '-p', port,
+        '-b', '115200',
+        '--singlebank'
+      ], { stdio: 'inherit' });
+      log('firmware flashed successfully via adafruit-nrfutil serial DFU (no mass storage, no eject issues)');
+      log(`After flashing, run: node bin/mesh.mjs verify ${targetDeviceId}`);
+      return;
+    } catch (e) {
+      log(`adafruit-nrfutil serial DFU failed (zip not found or DFU failed), falling back to volume copy...`);
+    }
+  } catch {
+    log('adafruit-nrfutil not found, will use volume copy method');
+  }
+
+  // Fallback: volume copy method (original implementation)
   // Copy firmware using dd with progress
   // Success = dd returns 0 (write completed) - device will reboot and volume disappears
   // Failure = dd returns non-zero (actual write error) - retry only if volume still mounted
@@ -562,27 +631,32 @@ async function cmdFlash(deviceId, mode, transport) {
   // STATE MACHINE: detect current device state and choose flash path
   // For MeshCore .uf2, we know we need bootloader mode - don't probe the port
   const skipProbe = isMeshcore && isUf2;
-  const currentState = await detectDeviceState(port, skipProbe);
-  const flashInfo = getFlashPath(currentState, firmware);
-  const flashPath = flashInfo.path;
-  const dfuMethod = flashInfo.dfuMethod;
-
-  log(`detected device state: ${currentState} -> flash path: ${flashPath}, dfuMethod: ${dfuMethod}`);
+  let currentState = await detectDeviceState(port, skipProbe);
 
   // Fault tolerance: verify the connected device matches the target before flashing.
   // BUT skip this check if device is in bootloader mode (port not accessible)
-  if (!DRY && port && currentState !== 'bootloader') {
+  if (!DRY && port) {
     const connected = await readConnectedDevice(port);
     const match = deviceMatchesTarget(connected, deviceId);
     if (!match.ok) {
       die(`device mismatch — will not flash:\n  target: ${d.label} (${deviceId})\n  ${match.reason}`);
     }
     log(`device identity check passed: ${d.label}`);
-  } else if (!DRY && currentState === 'bootloader') {
-    log(`device in bootloader mode — skipping identity check (port not accessible)`);
+
+    // If identity check passed, we know it's MeshCore - use that for state
+    if (currentState === 'unknown' && isMeshcore) {
+      currentState = 'meshcore';
+    }
   } else if (!DRY) {
     log(`no serial port detected — skipping device identity check`);
   }
+
+  // Determine flash path based on (possibly corrected) state
+  const flashInfo = getFlashPath(currentState, firmware);
+  const flashPath = flashInfo.path;
+  const dfuMethod = flashInfo.dfuMethod;
+
+  log(`detected device state: ${currentState} -> flash path: ${flashPath}, dfuMethod: ${dfuMethod}`);
 
   // BT OTA alternative: use phone app or CLI tools for Bluetooth DFU
   if (transport === 'bt') {
@@ -609,7 +683,7 @@ async function cmdFlash(deviceId, mode, transport) {
   }
 
   if (flashPath === 'uf2-dfu' || flashPath === 'uf2-reset') {
-    // MeshCore .uf2 path - only way to enter bootloader is physical reset
+    // MeshCore .uf2 path - put device in DFU mode first, then flash
     if (dfuMethod === 'meshtastic-enter-dfu') {
       // Meshtastic device: use meshtastic --enter-dfu
       log('entering DFU bootloader via meshtastic CLI (meshtastic --enter-dfu)...');
@@ -620,10 +694,23 @@ async function cmdFlash(deviceId, mode, transport) {
         log('(enter-dfu exit code non-zero — expected, device is rebooting)');
       }
     } else if (dfuMethod === 'physical-reset') {
-      // MeshCore device: only physical reset button works
-      log('DEVICE IS RUNNING MESHCORE. Physical reset button required.');
-      log('Please double-click the reset button on the device to enter DFU mode.');
-      log('Waiting for bootloader volume to mount...');
+      // MeshCore device: try 1200-baud touch first (15s), then physical reset fallback
+      log('DEVICE IS RUNNING MESHCORE. Attempting 1200-baud touch to trigger USB DFU mode (15s)...');
+      try {
+        await run('stty', ['-f', port, '1200'], { stdio: 'pipe', suppressStderr: true });
+        log('1200-baud touch sent, waiting for bootloader (15s)...');
+        const bootVolQuick = await waitForBootVolume(15000);
+        if (!bootVolQuick) {
+          throw new Error('1200-baud touch timeout');
+        }
+        log('bootloader volume mounted via 1200-baud touch');
+      } catch (e) {
+        log(`1200-baud touch failed: ${e.stderr || e.message}. Falling back to physical reset.`);
+        log('DEVICE IS RUNNING MESHCORE. Physical reset button required.');
+        log('Please double-click the reset button on the device to enter DFU mode.');
+        log('The device will appear as a USB drive (ELECROWBOOT) when in DFU mode.');
+        log('Waiting for bootloader volume to mount (60s timeout, press reset now)...');
+      }
     } else if (dfuMethod === 'already-in-bootloader') {
       log('device already in bootloader, proceeding to copy...');
     }
@@ -633,13 +720,58 @@ async function cmdFlash(deviceId, mode, transport) {
   }
 
   if (flashPath === 'zip-dfu') {
-    // Meshtastic .zip path - requires DFU
+    // Meshtastic .zip path - requires DFU mode first
     log('');
     log('=== Meshtastic .zip flash path ===');
     log('This device requires BLE/serial DFU (NOT OTA).');
     log('OTA only works when device is already running Meshtastic.');
     log('');
-    log('To flash Meshtastic .zip on this device:');
+
+    // Try to put device into DFU mode using meshtastic CLI
+    log('Attempting to enter DFU mode via meshtastic CLI...');
+    try {
+      await requireTool('meshtastic');
+      await run('meshtastic', ['--port', port, '--enter-dfu'], { stdio: 'pipe' });
+      log('DFU mode entered successfully (device should reboot into DFU mode)');
+    } catch (e) {
+      log(`meshtastic --enter-dfu failed: ${e.stderr || e.message}. Falling back to manual instructions.`);
+      log('  1. make erase-m1          # factory-erase first (REQUIRED when switching protocol)');
+      log('  2. meshtastic --port <port> --enter-dfu   # enter DFU mode');
+      log('  3. BLE DFU: use nRF Connect for Mobile with the .zip file');
+      log('     OR serial DFU: adafruit-nrfutil dfu serial --package <zip> -p <port>');
+      log('');
+      die('Use the DFU path above. Cannot proceed with --ota-update on non-Meshtastic device.');
+      return;
+    }
+
+    // Wait for device to enter DFU mode (bootloader)
+    log('Waiting for device to enter DFU mode (bootloader)...');
+    const bootVol = await waitForBootVolume(30000);
+    if (!bootVol) {
+      die('Device did not enter DFU mode within 30s. Please double-click reset button and try again.');
+    }
+    log(`Bootloader volume mounted: ${bootVol}`);
+
+    // Now flash using adafruit-nrfutil
+    const zipPath = fwPath;
+    try {
+      await run('adafruit-nrfutil', ['version'], { stdio: 'ignore' });
+      log(`Using adafruit-nrfutil serial DFU with ${zipPath}`);
+      await run('adafruit-nrfutil', [
+        'dfu', 'serial',
+        '--package', zipPath,
+        '-p', port,
+        '-b', '115200',
+        '--singlebank'
+        // No --touch 1200 needed - device is already in DFU mode
+      ], { stdio: 'inherit' });
+      log('Firmware flashed successfully via adafruit-nrfutil serial DFU');
+      log(`After flashing, run: node bin/mesh.mjs verify ${deviceId}`);
+      return;
+    } catch (e) {
+      log(`adafruit-nrfutil serial DFU failed: ${e.stderr || e.message}, falling back to manual instructions`);
+    }
+
     log('  1. make erase-m1          # factory-erase first (REQUIRED when switching protocol)');
     log('  2. meshtastic --port <port> --enter-dfu   # enter DFU mode');
     log('  3. BLE DFU: use nRF Connect for Mobile with the .zip file');
@@ -680,8 +812,7 @@ async function cmdVerify(dev) {
   // Try meshcore-cli first (for MeshCore devices)
   try {
     await requireTool('meshcore-cli');
-    const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe' });
-    log(out.stdout);
+    const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe', suppressStderr: true });
     const info = out.stdout;
     const nodeId = info.match(/node[_-]?id[^\n]*/i) || info.match(/public[_-]?key[^\n]*/i) || info.match(/my[_-]?id[^\n]*/i);
     const name = info.match(/name[^\n]*/i);
@@ -701,8 +832,7 @@ async function cmdVerify(dev) {
   if (!verified) {
     try {
       await requireTool('meshtastic');
-      const out = await run('meshtastic', ['--port', port, '--info'], { stdio: 'pipe' });
-      log(out.stdout);
+      const out = await run('meshtastic', ['--port', port, '--info'], { stdio: 'pipe', suppressStderr: true });
       const info = out.stdout;
       const fw = info.match(/firmware[^\n]*/i);
       const region = info.match(/region[^\n]*/i);
@@ -717,8 +847,8 @@ async function cmdVerify(dev) {
       }
       deviceInfo = { ...deviceInfo, protocol: 'meshtastic', firmware: fw?.[0], region: region?.[0], nodeId: nodeId?.[0], node: node?.[0] };
       verified = true;
-    } catch (e) {
-      log(`meshtastic --info failed: ${e.stderr || e.message}`);
+    } catch {
+      // Expected fallback - don't log error
     }
   }
 
@@ -921,12 +1051,13 @@ examples:
   node bin/mesh.mjs config-set thinknode_m1 power=22 region=EU_868 mode=client`);
   process.exit(2);
   }
-}
+  }
 
-// Call main and handle errors
-try {
-  await main();
-} catch (e) {
-  console.error(e.stack || e.message || e);
-  process.exit(1);
+  // Call main and handle errors
+  try {
+    await main();
+  } catch (e) {
+    console.error(e.stack || e.message || e);
+    process.exit(1);
+  }
 }
