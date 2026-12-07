@@ -32,10 +32,10 @@ make flash-m1-meshtastic-client  # requires BLE/serial DFU path
 ## Flash Targets
 
 ```
-make flash-m1-meshcore-client        # ThinkNode M1 → MeshCore client (companion)
-make flash-m1-meshcore-repeater      # ThinkNode M1 → MeshCore repeater
-make flash-m1-meshcore-room-server   # ThinkNode M1 → MeshCore room server
-make flash-m1-meshtastic-client      # M1 → Meshtastic client (BLE/serial DFU)
+make flash-m1-meshcore-client               # ThinkNode M1 → MeshCore client (companion)
+make flash-m1-meshcore-repeater             # ThinkNode M1 → MeshCore repeater
+make flash-m1-meshcore-room-server          # ThinkNode M1 → MeshCore room server
+make flash-m1-meshtastic-client             # M1 → Meshtastic client (BLE/serial DFU)
 ```
 
 ## State Machine (Auto-detects Current State)
@@ -52,12 +52,12 @@ make flash-m1-meshtastic-client      # M1 → Meshtastic client (BLE/serial DFU)
 ## Utility Targets
 
 ```
-make list-devices              # List attached serial ports
-make list-fw                   # Show cached firmwares table (version, protocol, mode, keypad, power, size, SHA256)
-make verify-device DEVICE=m1   # Confirm firmware / region / node id
+make list-devices                           # List attached serial ports
+make list-fw                                # Show cached firmwares table (version, protocol, mode, keypad, power, size, SHA256)
+make verify-device DEVICE=m1                # Confirm firmware / region / node id
 make set-config DEVICE=m1 POWER=22 REGION=EU_868 MODE=client
-make erase-device DEVICE=m1    # Factory-erase before switching protocol
-make flash-m1-meshcore-client  # Flash M1 → MeshCore client
+make erase-device DEVICE=m1                 # Factory-erase before switching protocol
+make flash-m1-meshcore-client               # Flash M1 → MeshCore client
 make flash-m1-meshcore-repeater
 make flash-m1-meshcore-room-server
 make flash-m1-meshtastic-client
@@ -66,8 +66,8 @@ make meshtastic-role-client-mute DEVICE=m1
 make meshtastic-role-router DEVICE=m1
 make meshtastic-role-tracker DEVICE=m1
 make meshtastic-set-role DEVICE=m1 ROLE=CLIENT_MUTE
-make erase-device DEVICE=m1    # Factory-erase before switching protocol
-make clean                     # Remove all cached builds
+make erase-device DEVICE=m1                 # Factory-erase before switching protocol
+make clean                                  # Remove all cached builds
 ```
 
 ## Flash Paths
@@ -100,7 +100,7 @@ Before flashing, the CLI reads connected device identity via `meshtastic --info`
 
 ```bash
 # System
-brew bundle                          # node, python, pipx, uv, just
+brew bundle                                 # node, python, pipx, uv, just
 
 # Python CLIs (via pipx)
 pipx install meshtastic
