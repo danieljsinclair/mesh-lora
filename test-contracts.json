@@ -1,0 +1,480 @@
+{
+  "version": "1.0",
+  "device": "thinknode_m1",
+  "port": "/dev/cu.usbmodem2101",
+  "note": "All tests support --dry-run for CI safety. Hardware tests require physical ThinkNode M1 device.",
+  "tests": [
+    {
+      "testId": "T1",
+      "name": "Meshtastic to MeshCore .uf2 via meshtastic --enter-dfu + volume copy",
+      "description": "Flash MeshCore .uf2 from Meshtastic firmware using meshtastic CLI to enter DFU mode, then volume copy (dd)",
+      "tags": ["hardware", "usb", "no-button", "meshtastic-to-meshcore"],
+      "preconditions": {
+        "deviceState": "meshtastic",
+        "deviceConnected": true,
+        "portAvailable": true,
+        "firmwareCached": "meshcore-repeater-1.19.0.uf2",
+        "meshtasticCLI": true,
+        "ddCommand": true
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": "verify-device-state",
+          "command": "node bin/mesh.mjs device info thinknode_m1 --port /dev/cu.usbmodem2101",
+          "expected": "meshtastic --info shows Meshtastic firmware edition and pioEnv containing thinknode_m1"
+        },
+        {
+          "step": 2,
+          "action": "enter-dfu-mode",
+          "command": "meshtastic --port /dev/cu.usbmodem2101 --enter-dfu",
+          "expected": "Command exits (may return non-zero). Device reboots into DFU bootloader mode."
+        },
+        {
+          "step": 3,
+          "action": "wait-for-bootloader-volume",
+          "command": "node bin/mesh.mjs flash thinknode_m1 meshcore-repeater --usb --dry-run",
+          "expected": "Bootloader volume (ELECROWBOOT) mounts under /Volumes within 30 seconds"
+        },
+        {
+          "step": 4,
+          "action": "flash-firmware",
+          "command": "dd if=builds/firmwares/thinknode_m1/meshcore-repeater-1.19.0.uf2 of=/Volumes/ELECROWBOOT/meshcore-repeater-1.19.0.uf2 bs=64k conv=fsync && sync",
+          "expected": "dd completes successfully (exit code 0). Volume may disappear after write as device reboots."
+        },
+        {
+          "step": 5,
+          "action": "verify-flash",
+          "command": "node bin/mesh.mjs verify thinknode_m1 --port /dev/cu.usbmodem2101",
+          "expected": "meshcore-cli -s port ver shows Model: Elecrow ThinkNode-M1, Version: v1.19.0, Repeat: on"
+        }
+      ],
+      "expected": {
+        "finalState": "meshcore",
+        "firmwareVersion": "1.19.0",
+        "mode": "repeater",
+        "protocol": "meshcore",
+        "verifyOutputContains": [
+          "Elecrow ThinkNode-M1",
+          "v1.19.0",
+          "Repeat: on"
+        ],
+        "exitCode": 0
+      },
+      "cleanup": [
+        "No cleanup needed - device is now running MeshCore repeater firmware",
+        "Run 'make config-set DEVICE=m1 POWER=22 REGION=EU_868 MODE=repeater' to configure if needed"
+      ],
+      "dryRunCommand": "node bin/mesh.mjs flash thinknode_m1 meshcore-repeater --usb --dry-run",
+      "agentPrompt": "Execute test T1: Flash MeshCore repeater firmware (builds/firmwares/thinknode_m1/meshcore-repeater-1.19.0.uf2) from Meshtastic state. 1) Verify device is on /dev/cu.usbmodem2101 and shows Meshtastic via 'node bin/mesh.mjs device info thinknode_m1'. 2) Run 'meshtastic --port /dev/cu.usbmodem2101 --enter-dfu' to enter DFU mode. 3) Wait for ELECROWBOOT volume to mount. 4) Copy firmware with 'dd if=builds/firmwares/thinknode_m1/meshcore-repeater-1.19.0.uf2 of=/Volumes/ELECROWBOOT/meshcore-repeater-1.19.0.uf2 bs=64k conv=fsync && sync'. 5) Verify with 'node bin/mesh.mjs verify thinknode_m1'. Report pass/fail and any errors.",
+      "passCriteria": [
+        "meshtastic --enter-dfu executes (exit code ignored)",
+        "Bootloader volume mounts within 30s",
+        "dd copy completes with exit code 0",
+        "verify shows MeshCore v1.19.0 with Repeat: on"
+      ],
+      "failCriteria": [
+        "Device not detected on serial port",
+        "meshtastic --enter-dfu fails to trigger DFU (no bootloader volume after 30s)",
+        "dd copy fails (non-zero exit)",
+        "verify fails or shows wrong firmware/version"
+      ]
+    },
+    {
+      "testId": "T2",
+      "name": "Meshtastic to Meshtastic .zip via meshtastic --enter-dfu + extract .uf2 + volume copy",
+      "description": "Flash Meshtastic firmware from Meshtastic state using meshtastic CLI to enter DFU, extract device-specific .uf2 from .zip, then volume copy",
+      "tags": ["hardware", "usb", "no-button", "meshtastic-to-meshtastic"],
+      "preconditions": {
+        "deviceState": "meshtastic",
+        "deviceConnected": true,
+        "portAvailable": true,
+        "firmwareCached": "meshtastic-2.8.3-nrf52840.zip",
+        "meshtasticCLI": true,
+        "unzipCommand": true,
+        "ddCommand": true
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": "verify-device-state",
+          "command": "node bin/mesh.mjs device info thinknode_m1 --port /dev/cu.usbmodem2101",
+          "expected": "meshtastic --info shows Meshtastic firmware edition and pioEnv containing thinknode_m1"
+        },
+        {
+          "step": 2,
+          "action": "enter-dfu-mode",
+          "command": "meshtastic --port /dev/cu.usbmodem2101 --enter-dfu",
+          "expected": "Command exits (may return non-zero). Device reboots into DFU bootloader mode."
+        },
+        {
+          "step": 3,
+          "action": "wait-for-bootloader-volume",
+          "command": "sleep 5 && ls /Volumes/ELECROWBOOT",
+          "expected": "Bootloader volume (ELECROWBOOT) mounts under /Volumes within 30 seconds"
+        },
+        {
+          "step": 4,
+          "action": "extract-uf2-from-zip",
+          "command": "unzip -p builds/firmwares/thinknode_m1/meshtastic-2.8.3-nrf52840.zip firmware-thinknode_m1-2.8.3.65961e2.uf2 > /tmp/firmware-thinknode_m1-2.8.3.65961e2.uf2",
+          "expected": "Extraction succeeds. File /tmp/firmware-thinknode_m1-2.8.3.65961e2.uf2 exists and is valid UF2."
+        },
+        {
+          "step": 5,
+          "action": "validate-extracted-uf2",
+          "command": "node bin/mesh.mjs flash thinknode_m1 meshtastic --usb --dry-run 2>&1 | head -20",
+          "expected": "UF2 header validation passes (shows block count, family ID)"
+        },
+        {
+          "step": 6,
+          "action": "flash-firmware",
+          "command": "dd if=/tmp/firmware-thinknode_m1-2.8.3.65961e2.uf2 of=/Volumes/ELECROWBOOT/firmware-thinknode_m1-2.8.3.65961e2.uf2 bs=64k conv=fsync && sync",
+          "expected": "dd completes successfully (exit code 0). Volume may disappear after write as device reboots."
+        },
+        {
+          "step": 7,
+          "action": "verify-flash",
+          "command": "node bin/mesh.mjs verify thinknode_m1 --port /dev/cu.usbmodem2101",
+          "expected": "meshtastic --info shows firmware 2.8.3, region EU_868, node ID"
+        }
+      ],
+      "expected": {
+        "finalState": "meshtastic",
+        "firmwareVersion": "2.8.3",
+        "protocol": "meshtastic",
+        "verifyOutputContains": [
+          "firmware",
+          "2.8.3",
+          "region"
+        ],
+        "exitCode": 0
+      },
+      "cleanup": [
+        "rm -f /tmp/firmware-thinknode_m1-2.8.3.65961e2.uf2",
+        "Run 'make config-set DEVICE=m1 POWER=22 REGION=EU_868 MODE=client' to configure if needed"
+      ],
+      "dryRunCommand": "node bin/mesh.mjs flash thinknode_m1 meshtastic --usb --dry-run",
+      "agentPrompt": "Execute test T2: Flash Meshtastic firmware from Meshtastic state. 1) Verify device is on /dev/cu.usbmodem2101 and shows Meshtastic. 2) Run 'meshtastic --port /dev/cu.usbmodem2101 --enter-dfu' to enter DFU mode. 3) Wait for ELECROWBOOT volume. 4) Extract .uf2 from .zip: 'unzip -p builds/firmwares/thinknode_m1/meshtastic-2.8.3-nrf52840.zip firmware-thinknode_m1-2.8.3.65961e2.uf2 > /tmp/firmware-thinknode_m1-2.8.3.65961e2.uf2'. 5) Copy with 'dd if=/tmp/firmware-thinknode_m1-2.8.3.65961e2.uf2 of=/Volumes/ELECROWBOOT/firmware-thinknode_m1-2.8.3.65961e2.uf2 bs=64k conv=fsync && sync'. 6) Verify with 'node bin/mesh.mjs verify thinknode_m1'. Report pass/fail.",
+      "passCriteria": [
+        "meshtastic --enter-dfu executes",
+        "Bootloader volume mounts within 30s",
+        "UF2 extracted successfully from .zip",
+        "dd copy completes with exit code 0",
+        "verify shows Meshtastic 2.8.3"
+      ],
+      "failCriteria": [
+        "Device not detected on serial port",
+        "meshtastic --enter-dfu fails to trigger DFU",
+        "UF2 extraction fails",
+        "dd copy fails",
+        "verify fails or shows wrong firmware"
+      ]
+    },
+    {
+      "testId": "T3",
+      "name": "Bootloader to MeshCore .uf2 via volume copy (dd)",
+      "description": "Flash MeshCore .uf2 when device is already in bootloader mode (USB mass storage mounted) - direct dd copy",
+      "tags": ["hardware", "usb", "no-button", "bootloader-to-meshcore"],
+      "preconditions": {
+        "deviceState": "bootloader",
+        "deviceConnected": true,
+        "bootloaderVolumeMounted": true,
+        "firmwareCached": "meshcore-companion-ble-1.19.0.uf2",
+        "ddCommand": true
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": "verify-bootloader-state",
+          "command": "ls /Volumes/ | grep -i elecrow",
+          "expected": "ELECROWBOOT volume is mounted and writable"
+        },
+        {
+          "step": 2,
+          "action": "verify-volume-writable",
+          "command": "touch /Volumes/ELECROWBOOT/.test-write && rm /Volumes/ELECROWBOOT/.test-write",
+          "expected": "Write test succeeds - volume is writable"
+        },
+        {
+          "step": 3,
+          "action": "flash-firmware",
+          "command": "dd if=builds/firmwares/thinknode_m1/meshcore-companion-ble-1.19.0.uf2 of=/Volumes/ELECROWBOOT/meshcore-companion-ble-1.19.0.uf2 bs=64k conv=fsync && sync",
+          "expected": "dd completes successfully (exit code 0). Device reboots automatically, volume disappears."
+        },
+        {
+          "step": 4,
+          "action": "verify-flash",
+          "command": "sleep 3 && node bin/mesh.mjs verify thinknode_m1 --port /dev/cu.usbmodem2101",
+          "expected": "meshcore-cli -s port ver shows Model: Elecrow ThinkNode-M1, Version: v1.19.0, Repeat: off (companion mode)"
+        }
+      ],
+      "expected": {
+        "finalState": "meshcore",
+        "firmwareVersion": "1.19.0",
+        "mode": "client",
+        "protocol": "meshcore",
+        "verifyOutputContains": [
+          "Elecrow ThinkNode-M1",
+          "v1.19.0",
+          "Repeat: off"
+        ],
+        "exitCode": 0
+      },
+      "cleanup": [
+        "No cleanup needed - device is now running MeshCore companion firmware",
+        "Run 'make config-set DEVICE=m1 POWER=22 REGION=EU_868 MODE=client' to configure if needed"
+      ],
+      "dryRunCommand": "node bin/mesh.mjs flash thinknode_m1 meshcore-companion-ble --usb --dry-run",
+      "agentPrompt": "Execute test T3: Flash MeshCore companion firmware from bootloader state. PRECONDITION: Device must already be in bootloader mode (ELECROWBOOT volume mounted). 1) Verify ELECROWBOOT is mounted with 'ls /Volumes/ | grep -i elecrow'. 2) Test writable with 'touch /Volumes/ELECROWBOOT/.test-write && rm /Volumes/ELECROWBOOT/.test-write'. 3) Copy firmware with 'dd if=builds/firmwares/thinknode_m1/meshcore-companion-ble-1.19.0.uf2 of=/Volumes/ELECROWBOOT/meshcore-companion-ble-1.19.0.uf2 bs=64k conv=fsync && sync'. 4) Wait 3s and verify with 'node bin/mesh.mjs verify thinknode_m1'. Report pass/fail.",
+      "passCriteria": [
+        "ELECROWBOOT volume is mounted and writable",
+        "dd copy completes with exit code 0",
+        "Device reboots and volume disappears",
+        "verify shows MeshCore v1.19.0 companion (Repeat: off)"
+      ],
+      "failCriteria": [
+        "No bootloader volume mounted",
+        "Volume not writable",
+        "dd copy fails",
+        "verify fails or shows wrong firmware"
+      ]
+    },
+    {
+      "testId": "T4",
+      "name": "Bootloader to Meshtastic .zip via extract .uf2 + volume copy",
+      "description": "Flash Meshtastic firmware when device is already in bootloader mode - extract device-specific .uf2 from .zip then dd copy",
+      "tags": ["hardware", "usb", "no-button", "bootloader-to-meshtastic"],
+      "preconditions": {
+        "deviceState": "bootloader",
+        "deviceConnected": true,
+        "bootloaderVolumeMounted": true,
+        "firmwareCached": "meshtastic-2.8.3-nrf52840.zip",
+        "unzipCommand": true,
+        "ddCommand": true
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": "verify-bootloader-state",
+          "command": "ls /Volumes/ | grep -i elecrow",
+          "expected": "ELECROWBOOT volume is mounted and writable"
+        },
+        {
+          "step": 2,
+          "action": "verify-volume-writable",
+          "command": "touch /Volumes/ELECROWBOOT/.test-write && rm /Volumes/ELECROWBOOT/.test-write",
+          "expected": "Write test succeeds - volume is writable"
+        },
+        {
+          "step": 3,
+          "action": "extract-uf2-from-zip",
+          "command": "unzip -p builds/firmwares/thinknode_m1/meshtastic-2.8.3-nrf52840.zip firmware-thinknode_m1-2.8.3.65961e2.uf2 > /tmp/firmware-thinknode_m1-2.8.3.65961e2.uf2",
+          "expected": "Extraction succeeds. File exists and is valid UF2."
+        },
+        {
+          "step": 4,
+          "action": "flash-firmware",
+          "command": "dd if=/tmp/firmware-thinknode_m1-2.8.3.65961e2.uf2 of=/Volumes/ELECROWBOOT/firmware-thinknode_m1-2.8.3.65961e2.uf2 bs=64k conv=fsync && sync",
+          "expected": "dd completes successfully (exit code 0). Device reboots automatically, volume disappears."
+        },
+        {
+          "step": 5,
+          "action": "verify-flash",
+          "command": "sleep 3 && node bin/mesh.mjs verify thinknode_m1 --port /dev/cu.usbmodem2101",
+          "expected": "meshtastic --info shows firmware 2.8.3, region EU_868, node ID"
+        }
+      ],
+      "expected": {
+        "finalState": "meshtastic",
+        "firmwareVersion": "2.8.3",
+        "protocol": "meshtastic",
+        "verifyOutputContains": [
+          "firmware",
+          "2.8.3",
+          "region"
+        ],
+        "exitCode": 0
+      },
+      "cleanup": [
+        "rm -f /tmp/firmware-thinknode_m1-2.8.3.65961e2.uf2",
+        "Run 'make config-set DEVICE=m1 POWER=22 REGION=EU_868 MODE=client' to configure if needed"
+      ],
+      "dryRunCommand": "node bin/mesh.mjs flash thinknode_m1 meshtastic --usb --dry-run",
+      "agentPrompt": "Execute test T4: Flash Meshtastic firmware from bootloader state. PRECONDITION: Device must already be in bootloader mode (ELECROWBOOT volume mounted). 1) Verify ELECROWBOOT is mounted and writable. 2) Extract .uf2: 'unzip -p builds/firmwares/thinknode_m1/meshtastic-2.8.3-nrf52840.zip firmware-thinknode_m1-2.8.3.65961e2.uf2 > /tmp/firmware-thinknode_m1-2.8.3.65961e2.uf2'. 3) Copy with 'dd if=/tmp/firmware-thinknode_m1-2.8.3.65961e2.uf2 of=/Volumes/ELECROWBOOT/firmware-thinknode_m1-2.8.3.65961e2.uf2 bs=64k conv=fsync && sync'. 4) Wait 3s and verify with 'node bin/mesh.mjs verify thinknode_m1'. Report pass/fail.",
+      "passCriteria": [
+        "ELECROWBOOT volume is mounted and writable",
+        "UF2 extracted successfully from .zip",
+        "dd copy completes with exit code 0",
+        "Device reboots and volume disappears",
+        "verify shows Meshtastic 2.8.3"
+      ],
+      "failCriteria": [
+        "No bootloader volume mounted",
+        "Volume not writable",
+        "UF2 extraction fails",
+        "dd copy fails",
+        "verify fails or shows wrong firmware"
+      ]
+    },
+    {
+      "testId": "T5",
+      "name": "Meshtastic to MeshCore via BLE OTA (meshtastic --enter-dfu + BLE DFU)",
+      "description": "Flash MeshCore firmware from Meshtastic state using meshtastic CLI to enter DFU, then BLE DFU via nRF Connect or adafruit-nrfutil",
+      "tags": ["hardware", "ble", "optional", "no-button", "meshtastic-to-meshcore-ble"],
+      "preconditions": {
+        "deviceState": "meshtastic",
+        "deviceConnected": true,
+        "portAvailable": true,
+        "firmwareCached": "meshcore-companion-ble-1.19.0.zip",
+        "meshtasticCLI": true,
+        "bleAvailable": true,
+        "nrfConnectApp": true
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": "verify-device-state",
+          "command": "node bin/mesh.mjs device info thinknode_m1 --port /dev/cu.usbmodem2101",
+          "expected": "meshtastic --info shows Meshtastic firmware"
+        },
+        {
+          "step": 2,
+          "action": "enter-dfu-mode",
+          "command": "meshtastic --port /dev/cu.usbmodem2101 --enter-dfu",
+          "expected": "Device enters DFU mode (advertises as DfuTarg over BLE)"
+        },
+        {
+          "step": 3,
+          "action": "ble-dfu",
+          "command": "Manual: Use nRF Connect for Mobile app to connect to DfuTarg and flash builds/firmwares/thinknode_m1/meshcore-companion-ble-1.19.0.zip",
+          "expected": "BLE DFU completes. Device reboots into MeshCore."
+        },
+        {
+          "step": 4,
+          "action": "verify-flash",
+          "command": "node bin/mesh.mjs verify thinknode_m1 --port /dev/cu.usbmodem2101",
+          "expected": "meshcore-cli -s port ver shows Model: Elecrow ThinkNode-M1, Version: v1.19.0"
+        }
+      ],
+      "expected": {
+        "finalState": "meshcore",
+        "firmwareVersion": "1.19.0",
+        "protocol": "meshcore",
+        "verifyOutputContains": [
+          "Elecrow ThinkNode-M1",
+          "v1.19.0"
+        ],
+        "exitCode": 0
+      },
+      "cleanup": [
+        "Run 'make config-set DEVICE=m1 POWER=22 REGION=EU_868 MODE=client' to configure if needed"
+      ],
+      "dryRunCommand": "node bin/mesh.mjs flash thinknode_m1 meshcore-companion-ble --bt --dry-run",
+      "agentPrompt": "Execute test T5: Flash MeshCore via BLE OTA from Meshtastic state. OPTIONAL - requires BLE hardware and nRF Connect app. 1) Verify device shows Meshtastic on /dev/cu.usbmodem2101. 2) Run 'meshtastic --port /dev/cu.usbmodem2101 --enter-dfu' to enter DFU mode. 3) Use nRF Connect for Mobile app: scan for 'DfuTarg', connect, select 'builds/firmwares/thinknode_m1/meshcore-companion-ble-1.19.0.zip', start DFU. 4) After DFU completes, verify with 'node bin/mesh.mjs verify thinknode_m1'. Report pass/fail and any BLE issues.",
+      "passCriteria": [
+        "meshtastic --enter-dfu executes",
+        "Device advertises as DfuTarg over BLE",
+        "BLE DFU completes successfully via nRF Connect",
+        "verify shows MeshCore v1.19.0"
+      ],
+      "failCriteria": [
+        "Device not detected",
+        "meshtastic --enter-dfu fails",
+        "Device doesn't advertise DfuTarg over BLE",
+        "BLE DFU fails or times out",
+        "verify fails"
+      ],
+      "note": "Marked as optional - requires BLE hardware (phone with nRF Connect app). Can be skipped in CI."
+    },
+    {
+      "testId": "T6",
+      "name": "Meshtastic to Meshtastic via BLE OTA (BLE DFU)",
+      "description": "Flash Meshtastic firmware from Meshtastic state using BLE DFU (OTA update) - meshtastic --ota-update --ble",
+      "tags": ["hardware", "ble", "optional", "no-button", "meshtastic-to-meshtastic-ble"],
+      "preconditions": {
+        "deviceState": "meshtastic",
+        "deviceConnected": true,
+        "portAvailable": true,
+        "firmwareCached": "meshtastic-2.8.3-nrf52840.zip",
+        "meshtasticCLI": true,
+        "bleAvailable": true
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": "verify-device-state",
+          "command": "node bin/mesh.mjs device info thinknode_m1 --port /dev/cu.usbmodem2101",
+          "expected": "meshtastic --info shows Meshtastic firmware (already running Meshtastic)"
+        },
+        {
+          "step": 2,
+          "action": "ble-ota-update",
+          "command": "meshtastic --port /dev/cu.usbmodem2101 --ota-update --ble builds/firmwares/thinknode_m1/meshtastic-2.8.3-nrf52840.zip",
+          "expected": "BLE OTA update starts. Device receives firmware over BLE and reboots."
+        },
+        {
+          "step": 3,
+          "action": "verify-flash",
+          "command": "sleep 10 && node bin/mesh.mjs verify thinknode_m1 --port /dev/cu.usbmodem2101",
+          "expected": "meshtastic --info shows firmware 2.8.3, region EU_868, node ID"
+        }
+      ],
+      "expected": {
+        "finalState": "meshtastic",
+        "firmwareVersion": "2.8.3",
+        "protocol": "meshtastic",
+        "verifyOutputContains": [
+          "firmware",
+          "2.8.3",
+          "region"
+        ],
+        "exitCode": 0
+      },
+      "cleanup": [
+        "Run 'make config-set DEVICE=m1 POWER=22 REGION=EU_868 MODE=client' to configure if needed"
+      ],
+      "dryRunCommand": "node bin/mesh.mjs flash thinknode_m1 meshtastic --bt --dry-run",
+      "agentPrompt": "Execute test T6: Flash Meshtastic via BLE OTA from Meshtastic state. OPTIONAL - requires BLE hardware. 1) Verify device shows Meshtastic on /dev/cu.usbmodem2101. 2) Run 'meshtastic --port /dev/cu.usbmodem2101 --ota-update --ble builds/firmwares/thinknode_m1/meshtastic-2.8.3-nrf52840.zip' for BLE OTA update. 3) Wait for completion (device reboots). 4) Verify with 'node bin/mesh.mjs verify thinknode_m1'. Report pass/fail.",
+      "passCriteria": [
+        "Device already running Meshtastic",
+        "meshtastic --ota-update --ble starts successfully",
+        "BLE OTA completes and device reboots",
+        "verify shows Meshtastic 2.8.3"
+      ],
+      "failCriteria": [
+        "Device not running Meshtastic",
+        "meshtastic --ota-update --ble fails",
+        "BLE OTA times out or fails",
+        "verify fails"
+      ],
+      "note": "Marked as optional - requires BLE hardware. Only works when device is ALREADY running Meshtastic (OTA requirement). Can be skipped in CI."
+    }
+  ],
+  "commonSetup": {
+    "device": "thinknode_m1",
+    "port": "/dev/cu.usbmodem2101",
+    "requiredTools": [
+      "meshtastic CLI (pipx install meshtastic)",
+      "meshcore-cli (pipx install meshcore-cli)",
+      "adafruit-nrfutil (pipx install adafruit-nrfutil)",
+      "dd (system)",
+      "unzip (system)",
+      "node (for mesh.mjs CLI)"
+    ],
+    "firmwarePaths": {
+      "meshcore-companion-ble": "builds/firmwares/thinknode_m1/meshcore-companion-ble-1.19.0.uf2",
+      "meshcore-companion-ble-zip": "builds/firmwares/thinknode_m1/meshcore-companion-ble-1.19.0.zip",
+      "meshcore-repeater": "builds/firmwares/thinknode_m1/meshcore-repeater-1.19.0.uf2",
+      "meshcore-room-server": "builds/firmwares/thinknode_m1/meshcore-room-server-1.19.0.uf2",
+      "meshtastic-nrf52840": "builds/firmwares/thinknode_m1/meshtastic-2.8.3-nrf52840.zip",
+      "factory-erase": "builds/firmwares/thinknode_m1/factory-erase.uf2"
+    }
+  },
+  "ciRecommendations": {
+    "requiredTests": ["T1", "T2", "T3", "T4"],
+    "optionalTests": ["T5", "T6"],
+    "runInCI": "Run T1-T4 with --dry-run only. For hardware tests, use self-hosted runner with ThinkNode M1 connected.",
+    "testOrder": "Run in sequence: T3 (bootloader->meshcore), T4 (bootloader->meshtastic), T1 (meshtastic->meshcore), T2 (meshtastic->meshtastic). T5/T6 optional.",
+    "preTestSetup": "Before each test, ensure device is in correct starting state using factory-erase if needed."
+  }
+}

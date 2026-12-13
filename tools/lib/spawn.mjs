@@ -7,7 +7,8 @@ import { repoPath } from './device.mjs';
 const ROOT = repoPath('/');
 
 export async function run(cmd, args = [], opts = {}) {
-  const options = { cwd: ROOT, ...opts };
+  const { suppressStderr, ...execOpts } = opts;
+  const options = { cwd: ROOT, ...execOpts };
   return new Promise((resolve, reject) => {
     const child = execFile(cmd, args, options, (error, stdout, stderr) => {
       if (error) {
@@ -21,7 +22,7 @@ export async function run(cmd, args = [], opts = {}) {
     });
     // forward live output so the user sees progress on long operations
     if (child.stdout) child.stdout.pipe(process.stdout);
-    if (child.stderr) child.stderr.pipe(process.stderr);
+    if (child.stderr && !suppressStderr) child.stderr.pipe(process.stderr);
   });
 }
 
