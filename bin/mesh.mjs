@@ -353,7 +353,7 @@ async function readConnectedDevice(port) {
       await requireTool('meshcore-cli');
       // Use TEXT output with 'ver' subcommand (works for companion radios)
       // -r flag disconnects companion devices immediately
-      const out = await run('meshcore-cli', ['-s', port, 'ver'], { stdio: 'pipe' });
+      const out = await run('meshcore-cli', ['-s', port, 'infos'], { stdio: 'pipe' });
       return { source: 'meshcore', raw: out.stdout };
     } catch {
       return null;
@@ -536,7 +536,7 @@ async function flashMeshCoreUf2(port, fwPath, targetDeviceId, bootVol) {
   // bootVol is already provided by the DFU entry method (adafruit-nrfutil --touch 1200, physical reset, etc.)
   // Device is already in DFU mode (bootloader mounted), so no need to wait again
   if (!bootVol) {
-    die(`bootloader volume not provided to flashMeshCoreUf2`);
+    die('bootloader volume not provided to flashMeshCoreUf2');
   }
   log(`bootloader volume already mounted: ${bootVol}`);
 
@@ -555,7 +555,8 @@ async function flashMeshCoreUf2(port, fwPath, targetDeviceId, bootVol) {
         '--package', zipPath,
         '-p', port,
         '-b', '115200',
-        '--singlebank'
+        '--singlebank',
+        '--touch', '1200'
       ], { stdio: 'inherit' });
       log('firmware flashed successfully via adafruit-nrfutil serial DFU (no mass storage, no eject issues)');
       log(`After flashing, run: node bin/mesh.mjs verify ${targetDeviceId}`);
