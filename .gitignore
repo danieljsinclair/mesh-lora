@@ -3,7 +3,6 @@ builds/
 
 # Node
 node_modules/
-package-lock.json
 
 # Vendor submodules (phase 2)
 vendor/

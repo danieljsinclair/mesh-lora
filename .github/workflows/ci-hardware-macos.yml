@@ -1,0 +1,59 @@
+name: CI Hardware Tests - macOS Self-hosted
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_suite:
+        description: 'Test suite to run'
+        required: true
+        type: choice
+        options:
+          - meshtastic-suite
+          - bootloader-suite
+          - ble-suite
+
+jobs:
+  hardware-tests:
+    runs-on: [self-hosted, macOS, mesh-lora]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      
+      - name: Install dependencies
+        run: npm ci
+      
+      - name: Check device connection
+        run: |
+          ls -la /Volumes/ || true
+          ls -la /dev/cu.usbmodem* 2>/dev/null || echo "No USB modem devices found"
+      
+      - name: Run Meshtastic suite (T1, T2)
+        if: ${{ github.event.inputs.test_suite == 'meshtastic-suite' }}
+        run: |
+          node scripts/run-tests.mjs --hardware T1
+          node scripts/run-tests.mjs --hardware T2
+      
+      - name: Run Bootloader suite (T3, T4)
+        if: ${{ github.event.inputs.test_suite == 'bootloader-suite' }}
+        run: |
+          echo "Device must be in bootloader (ELECROWBOOT mounted)"
+          ls -la /Volumes/ELECROWBOOT || { echo "ERROR: ELECROWBOOT not mounted"; exit 1; }
+          node scripts/run-tests.mjs --hardware T3
+          node scripts/run-tests.mjs --hardware T4
+      
+      - name: Run BLE suite (T5, T6)
+        if: ${{ github.event.inputs.test_suite == 'ble-suite' }}
+        run: |
+          node scripts/run-tests.mjs --hardware T5
+          node scripts/run-tests.mjs --hardware T6
+
+      - name: Verify
+        run: |
+          npm run lint
+          npm run check

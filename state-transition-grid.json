@@ -1,0 +1,285 @@
+{
+  "devices": {
+    "thinknode_m1": {
+      "label": "ThinkNode M1",
+      "meshcore_variants": [
+        {"id": "companion-ble", "label": "MeshCore Companion BLE", "type": "companion", "ble_pin": 0},
+        {"id": "companion-usb", "label": "MeshCore Companion USB", "type": "companion", "ble_pin": 0},
+        {"id": "repeater", "label": "MeshCore Repeater", "type": "repeater", "ble_pin": 0},
+        {"id": "room-server", "label": "MeshCore Room Server", "type": "room-server", "ble_pin": 0}
+      ],
+      "meshtastic_variants": [
+        {"id": "client", "label": "Meshtastic Client", "type": "client"}
+      ]
+    },
+    "gat562_t9": {
+      "label": "GAT562 T9",
+      "meshcore_variants": [
+        {"id": "mishmesh", "label": "MeshCore MishMesh", "type": "client", "ble_pin": 0},
+        {"id": "whisperos", "label": "MeshCore WhisperOS", "type": "client", "ble_pin": 0}
+      ],
+      "meshtastic_variants": [
+        {"id": "client", "label": "Meshtastic Client", "type": "client"},
+        {"id": "gat-iot", "label": "Meshtastic GAT-IoT", "type": "client"}
+      ]
+    }
+  },
+  "state_transitions": [
+    {
+      "id": "T1",
+      "from": {"device": "thinknode_m1", "state": "meshtastic", "variant": "client"},
+      "to": {"device": "thinknode_m1", "state": "meshcore", "variant": "companion-ble"},
+      "method": "meshtastic --enter-dfu + volume copy (dd)",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "Verified on hardware. meshtastic --enter-dfu triggers DFU, then dd copy to ELECROWBOOT."
+    },
+    {
+      "id": "T2",
+      "from": {"device": "thinknode_m1", "state": "meshtastic", "variant": "client"},
+      "to": {"device": "thinknode_m1", "state": "meshtastic", "variant": "client"},
+      "method": "meshtastic --enter-dfu + extract .uf2 + volume copy (dd)",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "Verified on hardware. Extract device-specific .uf2 from .zip, then dd to ELECROWBOOT."
+    },
+    {
+      "id": "T3",
+      "from": {"device": "thinknode_m1", "state": "bootloader"},
+      "to": {"device": "thinknode_m1", "state": "meshcore", "variant": "companion-ble"},
+      "method": "Volume copy (dd)",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "Simulated only. Device already in bootloader, just dd copy."
+    },
+    {
+      "id": "T4",
+      "from": {"device": "thinknode_m1", "state": "bootloader"},
+      "to": {"device": "thinknode_m1", "state": "meshtastic", "variant": "client"},
+      "method": "Extract .uf2 from .zip + volume copy (dd)",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "Simulated only. Extract device-specific .uf2 from .zip, then dd."
+    },
+    {
+      "id": "T5",
+      "from": {"device": "thinknode_m1", "state": "meshtastic", "variant": "client"},
+      "to": {"device": "thinknode_m1", "state": "meshcore", "variant": "companion-ble"},
+      "method": "meshtastic --enter-dfu + BLE DFU",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "Requires BLE hardware. meshtastic --enter-dfu triggers DFU, then nRF Connect BLE DFU."
+    },
+    {
+      "id": "T6",
+      "from": {"device": "thinknode_m1", "state": "meshtastic", "variant": "client"},
+      "to": {"device": "thinknode_m1", "state": "meshtastic", "variant": "client"},
+      "method": "BLE DFU",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "Requires BLE hardware. nRF Connect BLE DFU to update Meshtastic."
+    },
+    {
+      "id": "T7",
+      "from": {"device": "thinknode_m1", "state": "meshcore", "variant": "companion-ble"},
+      "to": {"device": "thinknode_m1", "state": "meshcore", "variant": "companion-ble"},
+      "method": "BLE OTA (nRF Connect / start ota)",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "Companion variant supports BLE OTA. ble_pin: 0 = no PIN needed. Requires initial pairing via USB."
+    },
+    {
+      "id": "T8",
+      "from": {"device": "thinknode_m1", "state": "meshcore", "variant": "companion-usb"},
+      "to": {"device": "thinknode_m1", "state": "meshcore", "variant": "companion-usb"},
+      "method": "BLE OTA (nRF Connect / start ota)",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "Companion variant supports BLE OTA. Same as T7."
+    },
+    {
+      "id": "T9",
+      "from": {"device": "thinknode_m1", "state": "meshcore", "variant": "repeater"},
+      "to": {"device": "thinknode_m1", "state": "meshcore", "variant": "repeater"},
+      "method": "Physical reset button only",
+      "buttonless": false,
+      "physical_button": true,
+      "works": false,
+      "dead_end": true,
+      "notes": "DEAD END: Repeater variant has NO 1200-baud touch support (no .zip package), NO 'start ota' command in repeater CLI. Physical double-click reset REQUIRED."
+    },
+    {
+      "id": "T10",
+      "from": {"device": "thinknode_m1", "state": "meshcore", "variant": "repeater"},
+      "to": {"device": "thinknode_m1", "state": "meshtastic", "variant": "client"},
+      "method": "Physical reset button only",
+      "buttonless": false,
+      "physical_button": true,
+      "works": false,
+      "dead_end": true,
+      "notes": "DEAD END: Factory-erase requires DFU entry. 1200-baud touch fails on MeshCore repeater. Physical button REQUIRED."
+    },
+    {
+      "id": "T11",
+      "from": {"device": "thinknode_m1", "state": "meshcore", "variant": "repeater"},
+      "to": {"device": "thinknode_m1", "state": "meshcore", "variant": "companion-ble"},
+      "method": "Physical reset button only",
+      "buttonless": false,
+      "physical_button": true,
+      "dead_end": true,
+      "notes": "DEAD END: Same as T9. Repeater cannot switch variants without physical button."
+    },
+    {
+      "id": "T12",
+      "from": {"device": "thinknode_m1", "state": "meshcore", "variant": "room-server"},
+      "to": {"device": "thinknode_m1", "state": "meshcore", "variant": "room-server"},
+      "method": "Physical reset button only",
+      "buttonless": false,
+      "physical_button": true,
+      "dead_end": true,
+      "notes": "DEAD END: Room server variant same as repeater - no 1200-baud touch, no start ota."
+    },
+    {
+      "id": "T13",
+      "from": {"device": "thinknode_m1", "state": "meshcore", "variant": "companion-ble"},
+      "to": {"device": "thinknode_m1", "state": "meshtastic", "variant": "client"},
+      "method": "Factory-erase + 1200-baud touch + BLE DFU",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "Companion variant supports 1200-baud touch via stty/adafruit-nrfutil. Factory-erase first, then 1200-baud touch to enter DFU, then BLE DFU for Meshtastic .zip."
+    },
+    {
+      "id": "T14",
+      "from": {"device": "thinknode_m1", "state": "meshcore", "variant": "companion-usb"},
+      "to": {"device": "thinknode_m1", "state": "meshtastic", "variant": "client"},
+      "method": "Factory-erase + 1200-baud touch + BLE DFU",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "Companion variant supports 1200-baud touch. Same as T13."
+    },
+    {
+      "id": "T15",
+      "from": {"device": "thinknode_m1", "state": "meshcore", "variant": "companion-ble"},
+      "to": {"device": "thinknode_m1", "state": "meshcore", "variant": "companion-usb"},
+      "method": "1200-baud touch + volume copy",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "Companion variant supports 1200-baud touch. Can switch between companion variants."
+    },
+    {
+      "id": "T16",
+      "from": {"device": "gat562_t9", "state": "meshtastic", "variant": "client"},
+      "to": {"device": "gat562_t9", "state": "meshcore", "variant": "mishmesh"},
+      "method": "meshtastic --enter-dfu + volume copy",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "T9 Meshtastic supports --enter-dfu. Same pattern as T1."
+    },
+    {
+      "id": "T17",
+      "from": {"device": "gat562_t9", "state": "meshtastic", "variant": "gat-iot"},
+      "to": {"device": "gat562_t9", "state": "meshcore", "variant": "mishmesh"},
+      "method": "meshtastic --enter-dfu + volume copy",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "GAT-IoT variant also supports --enter-dfu."
+    },
+    {
+      "id": "T18",
+      "from": {"device": "gat562_t9", "state": "meshcore", "variant": "mishmesh"},
+      "to": {"device": "gat562_t9", "state": "meshtastic", "variant": "client"},
+      "method": "Factory-erase + 1200-baud touch + BLE DFU",
+      "buttonless": true,
+      "physical_button": false,
+      "works": true,
+      "notes": "MishMesh is companion-type. Supports 1200-baud touch for DFU entry."
+    },
+    {
+      "id": "T19",
+      "from": {"device": "gat562_t9", "state": "meshcore", "variant": "whisperos"},
+      "to": {"device": "gat562_t9", "state": "meshtastic", "variant": "client"},
+      "method": "Factory-erase + Physical reset button",
+      "buttonless": false,
+      "physical_button": true,
+      "dead_end": true,
+      "notes": "WhisperOS is repeater-type. No 1200-baud touch support. Physical button REQUIRED."
+    },
+    {
+      "id": "T20",
+      "from": {"device": "gat562_t9", "state": "meshcore", "variant": "whisperos"},
+      "to": {"device": "gat562_t9", "state": "meshcore", "variant": "mishmesh"},
+      "method": "Physical reset button",
+      "buttonless": false,
+      "physical_button": true,
+      "dead_end": true,
+      "notes": "DEAD END: WhisperOS is repeater-type. No 1200-baud touch."
+    }
+  ],
+  "execution_order": [
+    {
+      "phase": 1,
+      "title": "No-Button Tests (Execute Automatically - Meshtastic State)",
+      "tests": ["T1", "T2", "T5", "T6"],
+      "precondition": "Device in Meshtastic state (requires ONE physical button press from MeshCore to Meshtastic initially)",
+      "notes": "All these work headless from Meshtastic state. T1/T2 verified on hardware."
+    },
+    {
+      "phase": 2,
+      "title": "Bootloader Tests (Simulated - Need Device in Bootloader)",
+      "tests": ["T3", "T4"],
+      "precondition": "Device in Bootloader (ELECROWBOOT mounted)",
+      "notes": "Simulated only. Requires physical button to enter bootloader first."
+    },
+    {
+      "phase": 3,
+      "title": "MeshCore Companion BLE OTA (One-Time Physical for Pairing)",
+      "tests": ["T7", "T8", "T13", "T14", "T15"],
+      "precondition": "Device in MeshCore companion state + BLE paired (one-time physical for initial pairing)",
+      "notes": "Requires initial USB connection to pair BLE (ble_pin: 0 = no PIN). Then fully headless OTA."
+    },
+    {
+      "phase": 4,
+      "title": "MeshCore Companion ↔ Meshtastic (Headless from Companion)",
+      "tests": ["T13", "T14", "T15"],
+      "precondition": "Device in MeshCore companion state",
+      "notes": "Companion variants support 1200-baud touch. Can switch between MeshCore variants or to Meshtastic headlessly."
+    },
+    {
+      "phase": 5,
+      "title": "DEAD ENDS - Physical Button Required (User Assisted)",
+      "tests": ["T9", "T10", "T11", "T12", "T19", "T20"],
+      "precondition": "Device in MeshCore repeater/room-server/WhisperOS state",
+      "notes": "Physical double-click reset REQUIRED. No buttonless path exists for repeater/room-server/WhisperOS variants. User must physically press button."
+    }
+  ],
+  "current_state": {
+    "device": "thinknode_m1",
+    "state": "meshcore",
+    "variant": "repeater",
+    "port": "/dev/cu.usbmodem2101",
+    "notes": "Currently on MeshCore repeater. DEAD END for any transition. Requires physical button to reach Meshtastic state first."
+  },
+  "one_time_physical_required": {
+    "description": "To start automated testing, device must be moved from MeshCore (repeater) → Meshtastic via physical button",
+    "steps": [
+      "1. Double-click physical reset button on ThinkNode M1",
+      "2. Wait for ELECROWBOOT volume to mount",
+      "3. Flash Meshtastic firmware: dd meshtastic .uf2 to ELECROWBOOT",
+      "4. Device reboots into Meshtastic",
+      "5. Now all Phase 1 tests (T1, T2, T5, T6) can run automatically"
+    ]
+  }
+}

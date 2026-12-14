@@ -7,9 +7,8 @@ import { repoPath } from './device.mjs';
 const ROOT = repoPath('/');
 
 export async function run(cmd, args = [], opts = {}) {
-  const options = { cwd: ROOT, ...opts };
-  // Allow suppressing stderr output for commands we intentionally try/catch
-  const suppressStderr = opts.suppressStderr === true;
+  const { suppressStderr, ...execOpts } = opts;
+  const options = { cwd: ROOT, ...execOpts };
   return new Promise((resolve, reject) => {
     const child = execFile(cmd, args, options, (error, stdout, stderr) => {
       if (error) {

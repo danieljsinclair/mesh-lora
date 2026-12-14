@@ -31,57 +31,55 @@ REPORTS := $(BUILDS)/reports
 
 # ---------------- default target ----------------
 
-# all: full CI pipeline - offline (sync + list) -> build -> test -> smoke-test
 all: offline build test smoke-test
-
-# offline: sync firmware + list firmwares (default dev workflow)
-offline: sync-fw list-fw
 
 help:
 	@echo "mesh-lora — offline mesh comms kit"
 	@echo ""
 	@echo "Workflow:"
 	@echo "  git clone <repo> mesh-lora && cd mesh-lora"
-	@echo "  make                       # full CI pipeline (offline + build + test + smoke-test)"
-	@echo "  make offline               # install prereqs + download + verify all firmware + list"
-	@echo "  make flash-m1-meshcore-client   # flash ThinkNode M1 to MeshCore client"
-	@echo "  make verify-device DEVICE=m1    # confirm firmware / region / node id"
+	@echo "  make offline                                 # install prereqs + download + verify all firmware + list"
+	@echo "  make flash-m1-meshcore-client                # flash ThinkNode M1 to MeshCore client"
+	@echo "  make verify-device DEVICE=m1                 # confirm firmware / region / node id"
 	@echo ""
 	@echo "Flash targets (flash-<device>-<protocol>-<mode>):"
 	@echo "  M1 -> MeshCore (client/repeater/room-server):   .uf2 via USB mass storage"
 	@echo "    make flash-m1-meshcore-client"
 	@echo "    make flash-m1-meshcore-repeater"
 	@echo "    make flash-m1-meshcore-room-server"
+	@echo ""
 	@echo "  M1 -> MeshCore client (USB): .uf2 via USB mass storage (serial)"
 	@echo "    make flash-m1-meshcore-usb-client"
+	@echo ""
 	@echo "  M1 -> Meshtastic client:   .zip via BLE/serial DFU (not OTA)"
-	@echo "    make erase-device DEVICE=m1           # factory-erase first (REQUIRED when switching)"
-	@echo "    meshtastic --port <port> --enter-dfu  # enter DFU mode"
-	@echo "    nRF Connect for Mobile + .zip         # BLE DFU, OR"
-	@echo "    adafruit-nrfutil dfu serial ...       # serial DFU"
+	@echo "    make erase-device DEVICE=m1                # factory-erase first (REQUIRED when switching)"
+	@echo "    meshtastic --port <port> --enter-dfu       # enter DFU mode"
+	@echo "    nRF Connect for Mobile + .zip              # BLE DFU, OR"
+	@echo "    adafruit-nrfutil dfu serial ...            # serial DFU"
+	@echo ""
 	@echo "  T9 targets (phase 2):"
 	@echo "    flash-t9-meshcore-client / -repeater / -whisperos"
 	@echo "    flash-t9-meshtastic-client / -gat-iot"
 	@echo ""
 	@echo "Utility targets:"
-	@echo "  make list-devices              # list attached serial ports"
-	@echo "  make list-fw                   # list cached firmwares (table)"
-	@echo "  make verify-device DEVICE=m1   # verify device after flashing"
+	@echo "  make list-devices                            # list attached serial ports"
+	@echo "  make list-fw                                 # list cached firmwares (table)"
+	@echo "  make verify-device DEVICE=m1                 # verify device after flashing"
 	@echo "  make set-config DEVICE=m1 POWER=22 REGION=EU_868 MODE=client"
-	@echo "  make erase-device DEVICE=m1    # factory-erase before switching protocol"
-	@echo "  make meshtastic-role-client DEVICE=m1       # normal client"
-	@echo "  make meshtastic-role-client-mute DEVICE=m1  # receive-only"
-	@echo "  make meshtastic-role-router DEVICE=m1       # routes only"
+	@echo "  make erase-device DEVICE=m1                  # factory-erase before switching protocol"
+	@echo "  make meshtastic-role-client DEVICE=m1        # normal client"
+	@echo "  make meshtastic-role-client-mute DEVICE=m1   # receive-only"
+	@echo "  make meshtastic-role-router DEVICE=m1        # routes only"
 	@echo "  make meshtastic-role-router-client DEVICE=m1 # routes + client"
-	@echo "  make meshtastic-role-sensor DEVICE=m1       # low-power sensor"
-	@echo "  make meshtastic-role-tracker DEVICE=m1      # GPS tracker"
+	@echo "  make meshtastic-role-sensor DEVICE=m1        # low-power sensor"
+	@echo "  make meshtastic-role-tracker DEVICE=m1       # GPS tracker"
 	@echo ""
 	@echo "CI/CD targets:"
-	@echo "  make offline                   # sync firmware + list firmwares"
-	@echo "  make build                     # build all components (placeholder)"
-	@echo "  make test                      # run unit tests (placeholder)"
-	@echo "  make smoke-test                # run smoke tests (placeholder)"
-	@echo "  make all                       # full CI pipeline: offline + build + test + smoke-test"
+	@echo "  make offline                                 # sync firmware + list firmwares"
+	@echo "  make build                                   # build all components (placeholder)"
+	@echo "  make test                                    # run unit tests (placeholder)"
+	@echo "  make smoke-test                              # run smoke tests (placeholder)"
+	@echo "  make all                                     # full CI pipeline: offline + build + test + smoke-test"
 	@echo ""
 	@echo "Work offline after first 'make offline': firmware cached in builds/firmwares/"
 
@@ -110,10 +108,6 @@ $(MANIFESTS)/deps-meshcore-cli: $(MANIFESTS)/deps-pipx
 $(MANIFESTS)/deps-adafruit-nrfutil: $(MANIFESTS)/deps-pipx
 	@command -v adafruit-nrfutil >/dev/null 2>&1 || { echo "ERROR: adafruit-nrfutil not found"; exit 1; }
 	@touch $@
-
-# ---------------- prerequisite target for CI (install all prereqs) ----------------
-
-prereqs: $(MANIFESTS)/deps-adafruit-nrfutil
 
 # ---------------- manifest + firmware downloads (real outputs) ----------------
 
