@@ -40,23 +40,23 @@ $(FIRMWARES)/gat562_t9/meshcore-whisperos-latest.uf2: $(MANIFESTS)/gat562_t9.jso
 # ---------------- flash targets (depend on real firmware files) ----------------
 
 flash-m1-meshcore-companion-ble-1.19.0: $(FIRMWARES)/thinknode_m1/meshcore-companion-ble-1.19.0.uf2
-	@node $(BIN) flash thinknode_m1 meshcore-companion-ble-1.19.0 $(DRY)
+	timeout 300 node $(BIN) flash thinknode_m1 meshcore-companion-ble-1.19.0 $(DRY)
 
 flash-m1-meshcore-companion-usb-1.19.0: $(FIRMWARES)/thinknode_m1/meshcore-companion-usb-1.19.0.uf2
-	@node $(BIN) flash thinknode_m1 meshcore-companion-usb-1.19.0 $(DRY)
+	timeout 300 node $(BIN) flash thinknode_m1 meshcore-companion-usb-1.19.0 $(DRY)
 
 flash-m1-meshcore-repeater-1.19.0: $(FIRMWARES)/thinknode_m1/meshcore-repeater-1.19.0.uf2
-	@node $(BIN) flash thinknode_m1 meshcore-repeater-1.19.0 $(DRY)
+	timeout 300 node $(BIN) flash thinknode_m1 meshcore-repeater-1.19.0 $(DRY)
 
 flash-m1-meshcore-room-server-1.19.0: $(FIRMWARES)/thinknode_m1/meshcore-room-server-1.19.0.uf2
-	@node $(BIN) flash thinknode_m1 meshcore-room-server-1.19.0 $(DRY)
+	timeout 300 node $(BIN) flash thinknode_m1 meshcore-room-server-1.19.0 $(DRY)
 
 flash-m1-meshtastic-2.8.3-nrf52840: $(FIRMWARES)/thinknode_m1/meshtastic-2.8.3-nrf52840.zip
-	@node $(BIN) flash thinknode_m1 meshtastic-2.8.3-nrf52840 $(DRY)
+	timeout 300 node $(BIN) flash thinknode_m1 meshtastic-2.8.3-nrf52840 $(DRY)
 
 flash-t9-meshcore-mishmesh-1.19.0: $(FIRMWARES)/gat562_t9/meshcore-mishmesh-1.19.0.uf2
-	@node $(BIN) flash gat562_t9 meshcore-mishmesh-1.19.0 $(DRY)
+	timeout 300 node $(BIN) flash gat562_t9 meshcore-mishmesh-1.19.0 $(DRY)
 
 flash-t9-meshcore-whisperos-latest: $(FIRMWARES)/gat562_t9/meshcore-whisperos-latest.uf2
-	@node $(BIN) flash gat562_t9 meshcore-whisperos-latest $(DRY)
+	timeout 300 node $(BIN) flash gat562_t9 meshcore-whisperos-latest $(DRY)
 
